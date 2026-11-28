@@ -1683,6 +1683,10 @@ def plan(audit=False):
                       if (video.get("name"), str(video.get("id") or "")) in eligible_sources]
             if not videos:
                 report.append("RECOVERY: no eligible ordered video inside its two-hour window.")
+                # This quarter-hour probe is not a normal publication slot.
+                # With no exact rejected source to recover, do not fabricate a
+                # missing daily publication or send a queue-blocked alert.
+                continue
         selected = None
         route_selected = 0
         blocked_platforms = set()

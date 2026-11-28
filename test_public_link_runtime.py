@@ -1073,6 +1073,34 @@ class LinkRuntimeSafety(unittest.TestCase):
         self.assertFalse(runtime.facebook_can_continue_past_ig_rejection(
             "film", "facebook", old))
 
+    def test_empty_ordered_recovery_tick_is_noop_not_missing_publication(self):
+        runtime.record_error.reset_mock()
+        for route, page_name in (("film", "Film Mağarası"), ("toonzone", "ToonZone")):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                state = {"schema": 1, "episode_days": {}, "entries": {}}
+                with patch.dict(os.environ, {
+                    "GITHUB_STEP_SUMMARY": str(root / "summary.md"),
+                    "GITHUB_RUN_ID": "500", "VIDEO_RECOVERY_ONLY": "true",
+                }), patch.object(runtime, "ROOT", root), \
+                     patch.object(runtime, "STATE", root / "state.json"), \
+                     patch.object(runtime, "PLAN", root / "plan.json"), \
+                     patch.object(runtime, "FOLDERS", {route: "folder", "covers": "covers"}), \
+                     patch.object(runtime, "ROUTES", {route: (route, page_name)}), \
+                     patch.object(runtime, "restore", return_value=state), \
+                     patch.object(runtime, "apply_verified_migration"), \
+                     patch.object(runtime, "load_meta_auth", return_value={"pages": [
+                         {"page_name": page_name, "instagram_id": "123"}]}), \
+                     patch.object(runtime, "inventory", return_value={}), \
+                     patch.object(runtime, "graph_rows", return_value=[]), \
+                     patch.object(runtime, "target_count", return_value=0):
+                    runtime.plan()
+                report = (root / "report.md").read_text(encoding="utf-8")
+                self.assertIn("RECOVERY: no eligible ordered video", report)
+                self.assertNotIn("No eligible unpublished item below the daily target.", report)
+                self.assertEqual(json.loads((root / "plan.json").read_text()), [])
+                self.assertEqual(runtime.record_error.call_count, 0)
+
     def test_uncertain_toonzone_part_blocks_later_parts(self):
         runtime.record_error.reset_mock()
         with tempfile.TemporaryDirectory() as tmp:
