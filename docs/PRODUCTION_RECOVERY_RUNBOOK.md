@@ -33,6 +33,7 @@ uyarı verilir. İkinci yayıncı `AUTOMATION_ENABLED` etkinleştirilmez.
 | S1/S2 ToonZone parti sırası / belirsiz Meta sonucu | [Kod güvenlik testleri](../test_public_link_runtime.py) | Çift paylaşım veya yanlış part riski | Önce intent artifact, sonra sonuç artifact; `uncertain` uzlaştırılmadan yeni aynı part denemesi yok |
 | Instagram geçmişinde fotoğrafların kota sayılması | [Regresyon](../test_public_link_runtime.py) | Reel sayısı sahte yüksek gözükür | `media_type=VIDEO` şartı |
 | Gün sonu izlenme raporu legacy toggle'a bağlı | [Workflow](../.github/workflows/daily_stats.yml) | Meta-only etkin olsa da 23:59 TRT raporu atlanabilir | **Taslak PR #5 kod/test düzeltmesi hazırlanıyor; canlı schedule ve teslim doğrulanmadı.** `META_REPORTING_ENABLED` kullanıcı onayıyla ayrıca açılmalı |
+| Boş 15 dakikalık seri HTTP 400 kurtarma denetimi hata sayıldı | [29 Kasım 01:34 TRT koşumu #46197290453](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/46197290453) | Film ve ToonZone için `VIDEO_RECOVERY_ONLY=true`, iki saatlik pencerede uygun kurtarma kaynağı yokken `no_eligible_content` üretip koşumu kırdı. Bir önceki Film normal koşumu Part 17 IG ve Part 18 FB+IG post ID'leriyle başarılıydı. | Kurtarma kaynağı yoksa `RECOVERY` bilgi satırından sonra o rotayı boş denetim olarak bitir. Normal yayın slotundaki gerçek boş kuyruk uyarısı kalır. Çevrimdışı regresyon Film ve ToonZone'da plan, hata olayı ve dış POST yokluğunu doğrular; yeni doğal koşum henüz doğrulanmadı. |
 
 ## Kurtarma karar matrisi (her GitHub planlı çalışmasında)
 
