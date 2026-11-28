@@ -44,7 +44,6 @@ def load_runtime():
                 "title": match[3].replace("_", " ") + f" — Part {match[4]}",
                 "description": "Unused fallback"}
     ordered.toonzone_metadata = Mock(side_effect=fake_toonzone_metadata)
-    ordered.TOONZONE_ETSY_LINK = "https://www.etsy.com/shop/MiroviaStudio"
     safety = types.ModuleType("publication_safety")
     safety.route_paused = Mock(return_value=False)
     stubs = {"requests": types.ModuleType("requests"), "gdown": types.ModuleType("gdown"),
@@ -694,6 +693,19 @@ class LinkRuntimeSafety(unittest.TestCase):
             self.assertEqual(origin, "validated-toonzone-txt")
             self.assertEqual(captions["facebook"], canonical)
             self.assertIn("Sezon 1 • Bölüm 5 • Part 2/4", captions["instagram"])
+
+    def test_toonzone_txt_is_episode_and_part_specific_without_promo_or_comment_prompt(self):
+        first = runtime.toonzone_txt_text("S01E10_Don_Part1")
+        second_part = runtime.toonzone_txt_text("S01E10_Don_Part2")
+        next_episode = runtime.toonzone_txt_text("S01E11_Rigbys_Body_Part1")
+        self.assertIn("Sezon 1 • Bölüm 10 • Part 1/4", first)
+        self.assertIn("Sezon 1 • Bölüm 10 • Part 2/4", second_part)
+        self.assertIn("Sezon 1 • Bölüm 11 • Part 1/4", next_episode)
+        self.assertNotEqual(first, second_part)
+        self.assertNotEqual(first, next_episode)
+        for copy in (first, second_part, next_episode):
+            self.assertNotIn("etsy", copy.casefold())
+            self.assertNotIn("yorum", copy.casefold())
 
     def test_toonzone_invalid_filename_fails_closed_even_with_txt(self):
         with tempfile.TemporaryDirectory() as tmp:

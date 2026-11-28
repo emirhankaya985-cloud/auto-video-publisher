@@ -38,7 +38,7 @@ from expired_ig_container_recovery import (
 )
 from instagram_container_reconcile import refresh_pre_publish_container_status
 from meta_auth_loader import load_meta_auth
-from ordered_channels import TOONZONE_ETSY_LINK, parse_order, toonzone_metadata
+from ordered_channels import parse_order, toonzone_metadata
 from publication_safety import route_paused
 from publisher_recovery import (
     read_with_retry, classify_meta_failure, known_pre_publish_media_rejection,
@@ -555,8 +555,6 @@ def toonzone_txt_text(stem):
         f"🎬 Regular Show | {display_title}\n"
         f"📺 Sezon {season} • Bölüm {episode} • Part {part}/4\n\n"
         f"📖 {short_plot}\n\n"
-        f"💬 Bu bölüm hakkındaki düşünceni yorumlara yaz!\n\n"
-        f"🛍️ Etsy: {TOONZONE_ETSY_LINK}\n\n"
         f"#RegularShow #ToonZone #Mordecai #Rigby "
         f"#ÇizgiFilm #CartoonNetwork #{episode_tag} #Part{part}"
     )
