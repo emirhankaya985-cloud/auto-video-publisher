@@ -60,11 +60,15 @@ This does not affect the Meta-only route.
 If YouTube OAuth is needed, renew from the trusted Windows computer that owns
 the Google Desktop OAuth client file:
 
-1. Keep `client_secrets.json` in the local repository root; never commit it or
-   send it in chat. The helper first checks each existing local token against
-   the exact expected YouTube channel ID.
-2. Run `powershell -ExecutionPolicy Bypass -File .\youtube_oauth_renew_windows.ps1 -AllFour`.
-   It opens browser consent only for targets whose local token fails identity
+1. Keep `client_secrets.json` outside the repository; never commit it or send
+   it in chat. The helper first checks each existing local token against the
+   exact expected YouTube channel ID.
+2. Authenticate GitHub CLI as `emirhankaya985-cloud`, then run
+   `powershell -ExecutionPolicy Bypass -File .\youtube_oauth_renew_windows.ps1 -ClientSecretsPath 'C:\path\outside\repo\client_secrets.json' -AllFour`,
+   replacing the example with the existing local Desktop OAuth file path. The
+   helper fails before OAuth or secret writes under a different GitHub login
+   and never prints the OAuth client contents. It opens browser consent only
+   for targets whose local token fails identity
    verification, and updates the corresponding GitHub secret only after the
    exact channel ID is verified. Required scopes are `youtube.readonly` and
    `youtube.upload`.
