@@ -283,11 +283,11 @@ if __name__ == "__main__":
         Path("link-runtime/buffer-x-summary.json").write_text(
             json.dumps(report, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False))
-        sys.exit(0)
+        sys.exit(1)
     except Exception as exc:
         report = {"status": "held", "reason": type(exc).__name__}
         Path("link-runtime").mkdir(exist_ok=True)
         Path("link-runtime/buffer-x-summary.json").write_text(
             json.dumps(report, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False))
-        sys.exit(0)
+        sys.exit(1)

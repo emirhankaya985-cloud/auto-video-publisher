@@ -421,6 +421,7 @@ jobs:
     if: >-
       always() && needs.meta.result != 'cancelled' &&
       (github.event_name != 'schedule' || github.event.schedule != '*/15 * * * *') &&
+      (github.event_name != 'workflow_dispatch' || inputs.mode == 'publish') &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
     needs: [meta]
     runs-on: ubuntu-24.04
