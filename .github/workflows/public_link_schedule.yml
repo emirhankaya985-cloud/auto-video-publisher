@@ -411,11 +411,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+      - name: Fail closed if a due ToonZone video was skipped for missing original PNG
+        if: ${{ always() && matrix.account_scope == 'toonzone' && steps.release_gate.outputs.publish_allowed == 'true' && steps.plan.outcome == 'success' }}
+        run: python toonzone_cover_health_gate.py
+
   buffer-x:
     # Optional post-processor consumes archived plans in its own runner. It
     # cannot fail, retry, or alter the existing Meta publication job.
     if: >-
       always() && needs.meta.result != 'cancelled' &&
+      (github.event_name != 'schedule' || github.event.schedule != '*/15 * * * *') &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
     needs: [meta]
     runs-on: ubuntu-24.04
@@ -425,7 +430,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY_1 }}
       BUFFER_X_ENABLED: ${{ vars.BUFFER_X_ENABLED == 'true' && 'true' || 'false' }}
       # Live Buffer mutations require the owner to explicitly turn dry-run off.
       BUFFER_X_DRY_RUN: ${{ vars.BUFFER_X_DRY_RUN == 'false' && 'false' || 'true' }}
@@ -467,7 +472,6 @@ jobs:
           python -m pip install --require-hashes -r requirements.txt
           python -m pip install 'gdown==6.4.2' 'psycopg[binary]==3.2.9'
       - name: Check Buffer connection or process the durable X queue
-        continue-on-error: true
         run: python buffer_x_worker.py
       - name: Preserve redacted X queue summary
         if: always()
@@ -477,10 +481,6 @@ jobs:
           path: link-runtime/buffer-x-summary.json
           if-no-files-found: ignore
           retention-days: 30
-
-      - name: Fail closed if a due ToonZone video was skipped for missing original PNG
-        if: ${{ always() && matrix.account_scope == 'toonzone' && steps.release_gate.outputs.publish_allowed == 'true' && steps.plan.outcome == 'success' }}
-        run: python toonzone_cover_health_gate.py
 
       # YouTube failures are independently visible in youtube-accepted-audit
       # and the durable incident's youtube_prepare / youtube_publish outcomes.

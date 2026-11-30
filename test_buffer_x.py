@@ -109,6 +109,21 @@ class BufferWorkerTests(unittest.TestCase):
         self.assertEqual(seen["json"]["variables"]["input"]["dueAt"], "2026-11-26T12:00:00.000Z")
         self.assertEqual(seen["json"]["variables"]["input"]["assets"][0]["video"]["url"], "https://cdn.example/video.mp4")
 
+    def test_owner_video_only_post_accepts_verified_drive_download_url(self):
+        from buffer_x import drive_public_video_url
+        seen = {}
+        def fake_post(url, **kwargs):
+            seen.update(kwargs)
+            return FakeResponse(body={"data": {"createPost": {"__typename": "PostActionSuccess",
+                "post": {"id": "p2", "status": "scheduled", "channelId": "x1"}}}})
+        url = drive_public_video_url("1Zl7Uf_TgRSU71iGS4xeWH67KYXTxFiuQ")
+        post, _ = BufferClient("secret", post=fake_post).create_video_post(
+            channel_id="x1", video_url=url, text="")
+        self.assertEqual(post["id"], "p2")
+        payload = seen["json"]["variables"]["input"]
+        self.assertEqual(payload["text"], "")
+        self.assertEqual(payload["assets"], [{"video": {"url": url}}])
+
     def test_create_timeout_is_marked_uncertain_not_retryable(self):
         import requests
         client = BufferClient("secret", post=lambda *a, **k: (_ for _ in ()).throw(requests.Timeout()))

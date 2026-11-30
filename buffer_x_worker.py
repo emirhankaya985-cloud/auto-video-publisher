@@ -223,10 +223,10 @@ def run(root: Path = Path(".")) -> dict[str, Any]:
         rights_name = channel_info[1] if channel_info else ""
         if not channel or os.getenv(f"BUFFER_X_RIGHTS_{rights_name}", "false").lower() != "true":
             continue
-        captions = item.get("captions") if isinstance(item.get("captions"), dict) else {}
-        text = str(captions.get("facebook") or captions.get("instagram") or "").strip()
+        # Owner preference: X videos have no caption or description.
+        text = ""
         source_id = str(item.get("id") or "")
-        if not source_id or not text:
+        if not source_id:
             continue
         media_url = drive_public_video_url(source_id)
         if not __import__("buffer_x").validate_media_url(media_url):

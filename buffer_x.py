@@ -169,9 +169,12 @@ class BufferClient:
         parsed = urlparse(video_url)
         if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
             raise BufferError("video_url_not_public_https")
-        if not video_url.lower().split("?", 1)[0].endswith(".mp4"):
+        drive = (parsed.hostname == "drive.usercontent.google.com"
+                 and parsed.path == "/download"
+                 and re.fullmatch(r"[A-Za-z0-9_-]{20,128}", dict(parse_qsl(parsed.query)).get("id", "")))
+        if not drive and not video_url.lower().split("?", 1)[0].endswith(".mp4"):
             raise BufferError("video_url_must_be_mp4")
-        if not channel_id or not text.strip():
+        if not channel_id or not isinstance(text, str):
             raise BufferError("post_input_invalid")
         if due_at is None:
             mode, due = "addToQueue", None
