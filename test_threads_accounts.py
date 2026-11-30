@@ -2,7 +2,13 @@
 import os
 import unittest
 from unittest.mock import patch
-from threads_accounts import THREADS_ROUTE_PREFIXES, threads_account_config, threads_result_key, threads_route_enabled
+from threads_accounts import (
+    THREADS_ROUTE_PREFIXES,
+    safe_threads_runtime_error_code,
+    threads_account_config,
+    threads_result_key,
+    threads_route_enabled,
+)
 
 
 class ThreadsAccountsTests(unittest.TestCase):
@@ -51,6 +57,31 @@ class ThreadsAccountsTests(unittest.TestCase):
         }, clear=True):
             with self.assertRaisesRegex(RuntimeError, "biçimi"):
                 threads_account_config("toonzone", require_enabled=False, require_media=False)
+
+    def test_safe_runtime_error_codes_classify_only_allowlisted_messages(self):
+        cases = {
+            RuntimeError("Threads yapılandırması eksik: PENGUEN_THREADS_ACCESS_TOKEN, PENGUEN_THREADS_USERNAME"):
+                "threads_config_missing_access_token_and_username",
+            RuntimeError("Threads token biçimi hatalı."): "threads_token_format_invalid",
+            RuntimeError("Threads token beklenen Beyinsiz Penguen hesabıyla eşleşmedi."):
+                "threads_identity_mismatch",
+            RuntimeError("Threads bağlantı denetimi için token ve Penguen kullanıcı adı gerekli."):
+                "threads_credentials_missing",
+        }
+        for exc, expected in cases.items():
+            with self.subTest(expected=expected):
+                self.assertEqual(safe_threads_runtime_error_code(exc), expected)
+                self.assertNotIn(str(exc), safe_threads_runtime_error_code(exc))
+
+        private = RuntimeError("PRIVATE_TOKEN_VALUE must never be logged")
+        self.assertIsNone(safe_threads_runtime_error_code(private))
+        self.assertIsNone(safe_threads_runtime_error_code(ValueError("anything")))
+
+    def test_readonly_audit_reports_sanitized_runtime_classification(self):
+        from check_threads_connection import safe_provider_failure
+        result = safe_provider_failure(RuntimeError("Threads token biçimi hatalı."))
+        self.assertEqual(result["reason"], "threads_token_format_invalid")
+        self.assertNotIn("biçimi", str(result))
 
     def test_result_keys_are_unique(self):
         self.assertEqual(len({threads_result_key(route) for route in THREADS_ROUTE_PREFIXES}), 6)

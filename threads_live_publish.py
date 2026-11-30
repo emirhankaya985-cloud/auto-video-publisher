@@ -16,7 +16,12 @@ from meta_auth_loader import load_meta_auth
 from publication_github_progress import restore_publication_state
 from publication_safety import route_paused
 from publisher_recovery import read_with_retry
-from threads_accounts import THREADS_ROUTE_PREFIXES, threads_account_config, threads_route_enabled
+from threads_accounts import (
+    THREADS_ROUTE_PREFIXES,
+    safe_threads_runtime_error_code,
+    threads_account_config,
+    threads_route_enabled,
+)
 
 WORKFLOW = ".github/workflows/threads_live_publish.yml"
 NAMES = ("threads-publish-intent", "threads-publish-result")
@@ -245,6 +250,9 @@ def choose(route, account, target, candidates, history, own_posts, run_id, now):
 def error_label(exc):
     if isinstance(exc, ProviderError):
         return str(exc)
+    classified = safe_threads_runtime_error_code(exc)
+    if classified:
+        return classified
     # Only internal literal failure codes. Never emit response bodies or URLs.
     if type(exc) is RuntimeError and re.fullmatch(r"[a-z0-9_]{1,80}", str(exc)):
         return str(exc)

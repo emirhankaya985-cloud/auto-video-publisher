@@ -60,6 +60,55 @@ def threads_account_config(route, *, require_enabled=True, require_media=True, e
     return ThreadsAccount(route, token, username, expected_id, template)
 
 
+def safe_threads_runtime_error_code(exc):
+    """Classify known configuration/identity errors without logging messages.
+
+    The exception text may contain environment-variable names, which are safe
+    to report, but callers must never emit arbitrary exception messages or
+    credential values. Unknown errors intentionally remain unclassified.
+    """
+    if not isinstance(exc, RuntimeError):
+        return None
+    message = str(exc)
+    if message.startswith("Threads yapılandırması eksik: "):
+        prefixes = set(THREADS_ROUTE_PREFIXES.values())
+        safe_fields = {f"{prefix}_THREADS_ACCESS_TOKEN" for prefix in prefixes}
+        safe_fields.update(f"{prefix}_THREADS_USERNAME" for prefix in prefixes)
+        safe_fields.update(f"{prefix}_THREADS_VIDEO_URL_TEMPLATE" for prefix in prefixes)
+        safe_fields.add("THREADS_ACCESS_TOKEN")
+        fields = [part.strip() for part in message.partition(": ")[2].split(",")]
+        aliases = {
+            "THREADS_ACCESS_TOKEN": "access_token",
+        }
+        known = []
+        for field in fields:
+            if field not in safe_fields:
+                return "threads_config_missing"
+            suffix = next((name for ending, name in (
+                ("_VIDEO_URL_TEMPLATE", "video_url_template"),
+                ("_ACCESS_TOKEN", "access_token"),
+                ("_USERNAME", "username"),
+            ) if field.endswith(ending)), "config")
+            known.append(aliases.get(field, suffix))
+        if known:
+            return "threads_config_missing_" + "_and_".join(sorted(set(known)))
+        return "threads_config_missing"
+    if message == "Threads token biçimi hatalı.":
+        return "threads_token_format_invalid"
+    if message in {
+        "Threads bağlantı denetimi için token ve Penguen kullanıcı adı gerekli.",
+        "Threads bağlantısı eksik: THREADS_ACCESS_TOKEN ve Penguen Threads kullanıcı adı gerekli.",
+    }:
+        return "threads_credentials_missing"
+    if message in {
+        "Threads token beklenen Beyinsiz Penguen hesabıyla eşleşmedi.",
+        "Threads tokenı beklenen kullanıcı ID'sine ait değil.",
+        "threads_identity_mismatch",
+    }:
+        return "threads_identity_mismatch"
+    return None
+
+
 def threads_result_key(route):
     if route not in THREADS_ROUTE_PREFIXES:
         raise ValueError("Bilinmeyen Threads hesabı.")
