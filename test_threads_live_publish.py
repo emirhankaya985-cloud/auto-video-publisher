@@ -9,6 +9,13 @@ import threads_live_publish as live
 
 
 class ThreadsNativeVideoTest(unittest.TestCase):
+    def test_prepare_error_label_is_specific_without_exposing_exception_text(self):
+        exc = RuntimeError("Threads yapılandırması eksik: PENGUEN_THREADS_ACCESS_TOKEN")
+        self.assertEqual(live.error_label(exc), "threads_config_missing_access_token")
+        private = RuntimeError("PRIVATE_TOKEN_VALUE")
+        self.assertEqual(live.error_label(private), "RuntimeError")
+        self.assertNotIn("PRIVATE_TOKEN_VALUE", live.error_label(private))
+
     def test_prepare_keeps_every_unconfigured_threads_route_disabled(self):
         history = {"schema": 1, "records": {}}
         with patch.dict(live.os.environ, {}, clear=True), \

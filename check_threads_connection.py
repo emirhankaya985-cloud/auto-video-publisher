@@ -6,7 +6,11 @@ import os
 import json
 from pathlib import Path
 
-from threads_accounts import THREADS_ROUTE_PREFIXES, threads_account_config
+from threads_accounts import (
+    THREADS_ROUTE_PREFIXES,
+    safe_threads_runtime_error_code,
+    threads_account_config,
+)
 from threads_publisher import validate_threads_identity
 
 
@@ -14,6 +18,9 @@ def safe_provider_failure(exc):
     """Return only bounded official error codes, never token or Graph text."""
     result = {"type": type(exc).__name__,
               "reason": "connection_or_identity_unverified"}
+    classified = safe_threads_runtime_error_code(exc)
+    if classified:
+        result["reason"] = classified
     response = getattr(exc, "response", None)
     status = getattr(response, "status_code", None)
     if type(status) is int and 400 <= status <= 599:
