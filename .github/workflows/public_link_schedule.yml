@@ -40,11 +40,11 @@ on:
         default: audit
         options: [audit, publish]
       account_scope:
-        description: Run the standard five Meta accounts or ToonZone independently
+        description: Run standard Meta accounts, ToonZone, or only the two connected X source accounts
         type: choice
         required: true
         default: standard
-        options: [standard, toonzone]
+        options: [standard, toonzone, x_two]
 
 permissions:
   contents: read
@@ -70,6 +70,7 @@ jobs:
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-en-buyuk-saban-10parts-ci-repair-2026-11-10' && '["film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-en-buyuk-saban-part6to10-2026-11-10' && '["film"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone' && '["toonzone"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'x_two' && '["tarladaki","gonle"]' ||
             github.event_name != 'schedule' && '["tarladaki","penguen","gonle","daily_laugh","film"]' ||
             github.event.schedule == '7 6,9,12,15,18 * * *' && '["tarladaki"]' ||
             github.event.schedule == '37 6,9,12,15,18 * * *' && '["penguen","gonle"]' ||
