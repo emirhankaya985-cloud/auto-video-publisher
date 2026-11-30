@@ -15,7 +15,7 @@ import time
 import tempfile
 import zipfile
 from types import SimpleNamespace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -36,11 +36,14 @@ from expired_ig_container_recovery import (
     authorize_exact_expired_recovery, authorize_film_part17_expired_recovery,
     terminal_recovery_reserved,
 )
+from instagram_container_reconcile import refresh_pre_publish_container_status
 from meta_auth_loader import load_meta_auth
-from ordered_channels import TOONZONE_ETSY_LINK, parse_order, toonzone_metadata
+from ordered_channels import parse_order, toonzone_metadata
 from publication_safety import route_paused
 from publisher_recovery import (
     read_with_retry, classify_meta_failure, known_pre_publish_media_rejection,
+    known_facebook_binary_media_rejection, ordered_recovery_profile_index,
+    ordered_recovery_window,
 )
 from scheduled_multi_publisher import (
     platform_content_from_txt, TARLADAKI_HOURS, PENGUEN_HOURS,
@@ -552,8 +555,6 @@ def toonzone_txt_text(stem):
         f"🎬 Regular Show | {display_title}\n"
         f"📺 Sezon {season} • Bölüm {episode} • Part {part}/4\n\n"
         f"📖 {short_plot}\n\n"
-        f"💬 Bu bölüm hakkındaki düşünceni yorumlara yaz!\n\n"
-        f"🛍️ Etsy: {TOONZONE_ETSY_LINK}\n\n"
         f"#RegularShow #ToonZone #Mordecai #Rigby "
         f"#ÇizgiFilm #CartoonNetwork #{episode_tag} #Part{part}"
     )
@@ -951,10 +952,33 @@ def quarantine_unordered_ig_source(route, platform, item, entry, cap_hash):
             and entry.get("route") == route and entry.get("platform") == platform
             and entry.get("file") == item["name"]
             and entry.get("caption_hash") == cap_hash
-            and entry.get("status") == "uncertain"
+            and (entry.get("status") == "uncertain"
+                 or (entry.get("status") == "held" and entry.get("video_quarantined") is True))
             and not entry.get("container_publish_attempted")
             and failure.get("stage") == "Instagram ikili video aktarımı"
             and failure.get("http_status") == 400)
+
+
+def quarantine_unordered_facebook_source(route, platform, item, entry, cap_hash):
+    """Skip only the exact unordered clip after Meta confirms video upload code 6000."""
+    failure = entry.get("failure")
+    if not isinstance(failure, dict):
+        return False
+    marker = SimpleNamespace(
+        stage=failure.get("stage"), http_status=failure.get("http_status"),
+        code=failure.get("graph_code"), subcode=failure.get("graph_subcode"),
+    )
+    return (
+        platform == "facebook"
+        and entry.get("status") == "held"
+        and entry.get("video_quarantined") is True
+        and entry.get("route") == route
+        and entry.get("platform") == platform
+        and entry.get("file") == item.get("name")
+        and entry.get("caption_hash") == cap_hash
+        and not entry.get("container_publish_attempted")
+        and known_facebook_binary_media_rejection(marker, route)
+    )
 
 
 def facebook_can_continue_past_ig_rejection(route, platform, entry):
@@ -1354,6 +1378,7 @@ def plan(audit=False):
     history_cache = {}
     duplicate_fingerprints = {}
     rescue_only = os.getenv("IG_AUDITED_RESCUE_ONLY") == "true"
+    video_recovery_only = os.getenv("VIDEO_RECOVERY_ONLY") == "true" and not audit
     for route, (source, page_name) in prioritized_route_items(day):
         if (route == "film_second"
                 and os.getenv("LEGACY_FILM_SECOND_ENABLED", "false").lower() != "true"):
@@ -1362,6 +1387,8 @@ def plan(audit=False):
         source_account = source_publish_accounts.get(route)
         route_catalog_key = "instagram_source_" + route if source_account else source
         if scope and route != scope:
+            continue
+        if video_recovery_only and route not in {"film", "toonzone"}:
             continue
         if rescue_only and route not in _AUDITED_IG_V3_FILES:
             continue
@@ -1380,6 +1407,11 @@ def plan(audit=False):
             continue
         ig_enabled = not (route == "gonle" and route_paused("gonle_ig")) and not (route == "daily_laugh" and route_paused("daily_laugh_instagram"))
         platforms = ["facebook"] + (["instagram"] if page.get("instagram_id") and route != "film_second" and ig_enabled else [])
+        if video_recovery_only:
+            platforms = ["instagram"] if "instagram" in platforms else []
+            if not platforms:
+                report.append("RECOVERY HELD: linked Instagram identity unavailable.")
+                continue
         if source_account:
             platforms = [platform for platform in platforms
                          if platform in source_account["target_platforms"]]
@@ -1488,6 +1520,12 @@ def plan(audit=False):
             # account quota. Exact caption reconciliation still runs above.
             counts = {p: 0 for p in platforms}
         due = target_count(route, now)
+        if video_recovery_only:
+            # Recovery checks only the exact, previously rejected ordered
+            # source. It does not open a normal publication slot or advance
+            # the series queue.
+            counts = {p: 0 for p in platforms}
+            due = 1
         if film_gap_once and route == "film":
             # The first release already published five parts on both platforms.
             # Raise the OWNER-ONLY temporary planning ceiling by five; never
@@ -1632,6 +1670,23 @@ def plan(audit=False):
             videos.sort(key=lambda v: parse_order(Path(v["name"]).stem, "cartoon"))
         else:
             videos.sort(key=lambda v: v["name"])
+        if video_recovery_only:
+            eligible_sources = {
+                (entry.get("file"), entry.get("source_id"))
+                for entry in state["entries"].values()
+                if isinstance(entry, dict)
+                and entry.get("route") == route
+                and entry.get("platform") == "instagram"
+                and ordered_recovery_window(entry)
+            }
+            videos = [video for video in videos
+                      if (video.get("name"), str(video.get("id") or "")) in eligible_sources]
+            if not videos:
+                report.append("RECOVERY: no eligible ordered video inside its two-hour window.")
+                # This quarter-hour probe is not a normal publication slot.
+                # With no exact rejected source to recover, do not fabricate a
+                # missing daily publication or send a queue-blocked alert.
+                continue
         selected = None
         route_selected = 0
         blocked_platforms = set()
@@ -1830,6 +1885,15 @@ def plan(audit=False):
                             route, p, item, existing, page, history_reconciled=True):
                         report.append("RECOVERY: Film Part17 exact expired IG container; one bounded re-encoding reserved.")
                     bind_legacy_ig_container(route, p, item, existing, page)
+                    if p == "instagram" and existing.get("status") == "uncertain":
+                        live_container_status = refresh_pre_publish_container_status(
+                            route, existing, page, history_reconciled=True,
+                        )
+                        if live_container_status:
+                            report.append(
+                                f"READ ONLY: refreshed prior Instagram container status: "
+                                f"{live_container_status}."
+                            )
                 # Historical compact IG uploads that failed *before*
                 # media_publish were incorrectly treated as uncertain forever.
                 # Reclassify only exact, persisted pre-publish HTTP400 evidence,
@@ -1838,7 +1902,10 @@ def plan(audit=False):
                 prior_failure = existing.get("failure") if isinstance(existing, dict) else None
                 if (not audit and p == "instagram" and existing.get("status") == "uncertain"
                         and existing.get("caption_hash") == cap_hash
-                        and isinstance(prior_failure, dict)):
+                        and isinstance(prior_failure, dict)
+                        and not audited_ig_v3_eligible(route, p, item["name"], existing)
+                        and not audited_ig_v4_eligible(route, p, item["name"], existing)
+                        and not audited_avanak_part10_recovery_eligible(route, p, item, existing)):
                     prior = SimpleNamespace(
                         stage=prior_failure.get("stage"),
                         http_status=prior_failure.get("http_status"),
@@ -1851,7 +1918,7 @@ def plan(audit=False):
                         existing.update(status="ready", prepublish_retry_count=previous_attempts + 1)
                         report.append(
                             f"RECOVERY: {item['name']} instagram previously rejected "
-                            "before media_publish; safe alternate encoding authorized once."
+                            "before media_publish; next profile queued after history reconciliation."
                         )
                 if (not audit and existing.get("caption_hash") == cap_hash
                         and audited_ig_v3_eligible(
@@ -1860,21 +1927,24 @@ def plan(audit=False):
                     # ambiguous caption match was found above. Old 400 belongs
                     # to the binary upload stage BEFORE media_publish. Preserve
                     # all Facebook results and allow one new 720p/96k encode.
-                    existing.update(status="ready", prepublish_retry_count=2)
+                    existing.update(status="ready", prepublish_retry_count=2,
+                                    recovery_profile_override=1)
                     report.append(
                         f"RECOVERY V3: {item['name']} instagram audited "
                         "pre-media_publish HTTP 400; one low-bitrate attempt."
                     )
                 if (not audit and existing.get("caption_hash") == cap_hash
                         and audited_ig_v4_eligible(route, p, item["name"], existing)):
-                    existing.update(status="ready", prepublish_retry_count=3)
+                    existing.update(status="ready", prepublish_retry_count=3,
+                                    recovery_profile_override=0)
                     report.append(
                         f"RECOVERY V4: {item['name']} instagram 180s compact "
                         "profile validated FINISHED in no-publish test."
                     )
                 if (not audit and existing.get("caption_hash") == cap_hash
                         and audited_avanak_part10_recovery_eligible(route, p, item, existing)):
-                    existing.update(status="ready", prepublish_retry_count=2)
+                    existing.update(status="ready", prepublish_retry_count=2,
+                                    recovery_profile_override=1)
                     report.append(
                         "RECOVERY: audited Avanak Apti Part 10 binary rejection; "
                         "one bounded 720p/96k attempt after remote reconciliation."
@@ -1905,7 +1975,13 @@ def plan(audit=False):
                                      route=route, platform=p, video=item["name"],
                                      status="uncertain")
                         existing["hold_alerted_at"] = now.isoformat()
-                    if quarantine_unordered_ig_source(route, p, item, existing, cap_hash):
+                    if quarantine_unordered_facebook_source(route, p, item, existing, cap_hash):
+                        # The Facebook binary upload was definitively rejected
+                        # before the finish/publish request. Keep its exact
+                        # ledger row, but let this unordered feed choose a new clip.
+                        skip_unproven_candidate = True
+                        report.append("QUARANTINE: exact Facebook video upload rejected; inspect next unordered source.")
+                    elif quarantine_unordered_ig_source(route, p, item, existing, cap_hash):
                         # Unordered humor may use another unique clip while the
                         # exact binary-rejected source stays quarantined on
                         # both platforms. No retry, resume or intent deletion.
@@ -1941,7 +2017,7 @@ def plan(audit=False):
                 target = due if (film_ten_once or film_gap_once) and route == "film" else target_count(route, now)
                 today_count = sum(route_clock(route, timestamp(row)).date() == clock.date() for row in histories[p])
                 confirmed_in_ledger = ledger_daily_count(state, route, p, clock.date().isoformat())
-                today_count = 0 if rescue_only else max(today_count, confirmed_in_ledger)
+                today_count = 0 if (rescue_only or video_recovery_only) else max(today_count, confirmed_in_ledger)
                 # A tick catches up one item per account; no all-night busy polling.
                 if today_count + planned_counts.get((route, p), 0) >= target:
                     continue
@@ -2034,15 +2110,22 @@ def plan(audit=False):
                     key = f"{route}:{p}:{item['id']}"
                     old_resume = state["entries"].get(key, {}).get("container_resume")
                     old_attempts = state["entries"].get(key, {}).get("prepublish_retry_count", 0)
+                    old_started = state["entries"].get(key, {}).get("recovery_started_at_utc")
+                    old_deadline = state["entries"].get(key, {}).get("recovery_deadline_utc")
                     old_expired = state["entries"].get(key, {}).get("expired_container_recovery")
                     old_source_sha256 = state["entries"].get(key, {}).get("source_sha256")
                     state["entries"][key] = {
                         "route": route, "platform": p, "status": "intent",
                         "caption_hash": caption_key(captions[p]), "file": item["name"],
+                        "source_id": str(item["id"]),
                         "publish_caption": captions[p], "caption_source": origin,
                         "day": clock.date().isoformat(), "run_id": os.environ["GITHUB_RUN_ID"],
                         "prepublish_retry_count": old_attempts,
                     }
+                    if isinstance(old_started, str):
+                        state["entries"][key]["recovery_started_at_utc"] = old_started
+                    if isinstance(old_deadline, str):
+                        state["entries"][key]["recovery_deadline_utc"] = old_deadline
                     if item.get("instagram_source_sha256"):
                         state["entries"][key].update({
                             "instagram_source_sha256": item["instagram_source_sha256"],
@@ -2471,14 +2554,18 @@ def publish():
             prepared_ig = None
             if "instagram" in item["platforms"]:
                 try:
-                    retry_count = state["entries"][
-                        f"{item['route']}:instagram:{item['id']}"
-                    ].get("prepublish_retry_count", 0)
+                    upload_entry = state["entries"][f"{item['route']}:instagram:{item['id']}"]
+                    retry_count = upload_entry.get("prepublish_retry_count", 0)
+                    ordered_route = item["route"] in {"film", "toonzone"}
+                    ordered_profile = (
+                        ordered_recovery_profile_index(retry_count) if ordered_route else None
+                    )
+                    if ordered_route:
+                        override = upload_entry.get("recovery_profile_override")
+                        if type(override) is int and 0 <= override < 5:
+                            ordered_profile = override
                     alternate_compact_profile = (
-                        retry_count == 1 and item["route"] in {"film", "film_second", "toonzone"}
-                        and not (retry_count == 3 and
-                                 item["route"] in _AUDITED_IG_V3_FILES and
-                                 item["name"] == _AUDITED_IG_V3_FILES[item["route"]])
+                        ordered_route and ordered_profile == 1
                     )
                     # Bounded, different FFmpeg encodings for short Reels.
                     # We never change Facebook state or replay media_publish.
@@ -2500,22 +2587,23 @@ def publish():
                         # short humour/Daily Reels to 30fps H.264 + AAC instead.
                         prefer_remux=item["route"] not in {"tarladaki", "penguen", "daily_laugh"},
                         film_compact=(
-                            not alternate_compact_profile
-                            and not short_recovery_v3
-                            and not gonle_alt_vertical
-                            and not (retry_count == 2 and item["route"] in {"film", "film_second", "toonzone"})
-                            and (item["route"] in {"film", "film_second", "gonle"}
-                                 or retry_count > 0)
+                            (ordered_route and ordered_profile == 0
+                             and item["route"] in {"film", "film_second"})
+                            or (not ordered_route and not short_recovery_v3
+                                and not gonle_alt_vertical
+                                and (item["route"] in {"film", "film_second", "gonle"}
+                                     or retry_count > 0))
                         ),
                         toonzone_compact=(
-                            item["route"] == "toonzone" and not alternate_compact_profile
-                            and retry_count != 2
+                            item["route"] == "toonzone" and ordered_profile == 0
                         ),
-                        # Last verified prepublish rejection gets a THIRD, distinct
-                        # locally validated full-length MP4 bitstream. This does
-                        # not authorize repeating uncertain Meta writes.
-                        recovery_v4=(retry_count == 2 and item["route"] in
-                                     {"film", "film_second", "toonzone"}),
+                        # Rotate through validated profiles, then repeat
+                        # the cycle only after a terminal pre-publish rejection.
+                        recovery_v4=(ordered_route and ordered_profile == 2 and not (
+                            retry_count == 2
+                            and item["route"] in _AUDITED_IG_V3_FILES
+                            and item["name"] == _AUDITED_IG_V3_FILES[item["route"]]
+                        )),
                         # Apparent MP4/codec compliance did not prevent the
                         # repeated short-Reels rupload ProcessingFailedError.
                         # Always encode first-pass humour/Daily reels into a
@@ -2524,7 +2612,7 @@ def publish():
                         # established profiles and one-shot retry gates.
                         force_transcode=(
                             alternate_compact_profile or gonle_alt_vertical
-                            or (retry_count == 2 and item["route"] in {"film", "film_second", "toonzone"})
+                            or (ordered_route and ordered_profile != 0)
                             or short_recovery_v3
                             or item["route"] in {"tarladaki", "penguen", "daily_laugh"}
                         ),
@@ -2538,6 +2626,7 @@ def publish():
                                 item["route"] in _AUDITED_IG_V3_FILES and
                                 item["name"] == _AUDITED_IG_V3_FILES[item["route"]])
                         ),
+                        recovery_v5=(ordered_route and ordered_profile == 4),
                     )
                     if item["route"] == "toonzone":
                         # Historical five live IG thumbnails disagree with
@@ -2627,17 +2716,46 @@ def publish():
                     previous = entry.get("prepublish_retry_count", 0)
                     if (platform == "instagram" and isinstance(exc, MetaAPIError)
                             and known_pre_publish_media_rejection(exc, item["route"], previous)):
-                        # This native uploader has not reached media_publish.
-                        # The next scheduled job rechecks remote posts before
-                        # creating a new container with a distinct encoding.
-                        # At most two additional short-Reel profiles are tried.
-                        entry.update(
-                            status="ready",
-                            prepublish_retry_count=previous + 1,
-                            failure=dict(diagnostic,
-                                         recovery_next_profile=previous + 1,
-                                         recovery_action="normalize_then_reconcile_at_next_tick"),
-                        )
+                        # Only a terminal, proven pre-publish rejection reaches
+                        # here. Ordered series keep the exact part at queue
+                        # head for a bounded two-hour rapid recovery window.
+                        if item["route"] in {"film", "toonzone"}:
+                            next_retry_count = previous + 1
+                            started = entry.get("recovery_started_at_utc")
+                            try:
+                                start_dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                                if start_dt.tzinfo is None:
+                                    raise ValueError("timezone required")
+                            except (AttributeError, TypeError, ValueError):
+                                start_dt = datetime.now(timezone.utc)
+                                started = start_dt.isoformat()
+                            entry["recovery_started_at_utc"] = started
+                            entry["recovery_deadline_utc"] = (
+                                start_dt.astimezone(timezone.utc) + timedelta(hours=2)
+                            ).isoformat()
+                            failure = dict(
+                                diagnostic,
+                                recovery_next_profile=next_retry_count,
+                                recovery_action="retry_same_ordered_video",
+                            )
+                            failure["recovery_profile_index"] = ordered_recovery_profile_index(next_retry_count)
+                            entry.pop("recovery_profile_override", None)
+                            entry.update(status="ready", prepublish_retry_count=next_retry_count,
+                                         failure=failure)
+                        else:
+                            # Unordered feeds skip only this rejected source;
+                            # the next unique clip remains eligible.
+                            entry.update(status="held", video_quarantined=True,
+                                         failure=dict(diagnostic,
+                                                      recovery_action="skip_this_video"))
+                    elif (platform == "facebook" and isinstance(exc, MetaAPIError)
+                          and known_facebook_binary_media_rejection(exc, item["route"])):
+                        # Code 6000 on the raw binary upload response is a
+                        # confirmed pre-finish rejection. Never quarantine a
+                        # start/finish, auth, permission, rate, or ambiguous error.
+                        entry.update(status="held", video_quarantined=True,
+                                     failure=dict(diagnostic,
+                                                  recovery_action="skip_this_video"))
                     else:
                         entry.update(status="uncertain", failure=diagnostic)
                     safe = str(exc) if isinstance(exc, MetaAPIError) else type(exc).__name__

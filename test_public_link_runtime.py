@@ -44,7 +44,6 @@ def load_runtime():
                 "title": match[3].replace("_", " ") + f" — Part {match[4]}",
                 "description": "Unused fallback"}
     ordered.toonzone_metadata = Mock(side_effect=fake_toonzone_metadata)
-    ordered.TOONZONE_ETSY_LINK = "https://www.etsy.com/shop/MiroviaStudio"
     safety = types.ModuleType("publication_safety")
     safety.route_paused = Mock(return_value=False)
     stubs = {"requests": types.ModuleType("requests"), "gdown": types.ModuleType("gdown"),
@@ -137,6 +136,52 @@ class LinkRuntimeSafety(unittest.TestCase):
                 self.assertEqual(set(plans[0]["platforms"]), {"facebook", "instagram"})
                 self.assertEqual(state["entries"][f"{route}:instagram:old"], old)
                 self.assertNotIn(f"{route}:facebook:old", state["entries"])
+
+    def test_humor_planner_skips_only_facebook_code6000_video(self):
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            route, page = "tarladaki", "Tarladaki Fasulye"
+            old = {"route": route, "platform": "facebook", "file": "192.mp4",
+                   "source_id": "old", "caption_hash": runtime.caption_key("old caption"),
+                   "publish_caption": "old caption", "status": "held", "video_quarantined": True,
+                   "failure": {"stage": "Facebook video_reels binary upload", "http_status": 400,
+                               "graph_code": 6000, "recovery_action": "skip_this_video"}}
+            state = {"schema": 1, "entries": {f"{route}:facebook:old": dict(old)}, "episode_days": {}}
+            sources = {"192.mp4": {"id": "old", "name": "192.mp4"},
+                       "194.mp4": {"id": "new", "name": "194.mp4"}}
+            replacements = {"ROOT": root, "STATE": root / "state.json", "PLAN": root / "plan.json",
+                            "ROUTES": {route: ("humor", page), "penguen": ("humor", "Beyinsiz Penguen")},
+                            "FOLDERS": {"humor": "folder"}}
+            for key, value in replacements.items():
+                stack.enter_context(patch.object(runtime, key, value))
+            stack.enter_context(patch.dict(os.environ, {"PUBLISH_ACCOUNT_SCOPE": route,
+                "GITHUB_RUN_ID": "456", "GITHUB_STEP_SUMMARY": str(root / "summary.md")}))
+            stack.enter_context(patch.object(runtime, "restore", return_value=state))
+            stack.enter_context(patch.object(runtime, "apply_verified_migration"))
+            stack.enter_context(patch.object(runtime, "owned_humor_source", return_value=True))
+            stack.enter_context(patch.object(runtime, "load_meta_auth", return_value={"pages": [
+                {"page_name": "Tarladaki Fasulye", "instagram_id": "ig"},
+                {"page_name": "Beyinsiz Penguen", "instagram_id": "other-ig"}]}))
+            stack.enter_context(patch.object(runtime, "inventory", return_value=sources))
+            stack.enter_context(patch.object(runtime, "graph_rows", return_value=[]))
+            stack.enter_context(patch.object(runtime, "target_count", return_value=5))
+            stack.enter_context(patch.object(runtime, "seed_done", return_value=False))
+            def copies(_route, item, _files, _tmp):
+                body = "old caption" if item["id"] == "old" else "new unique caption"
+                return {"facebook": body, "instagram": body}, "matching-txt"
+            stack.enter_context(patch.object(runtime, "copies", side_effect=copies))
+
+            runtime.plan()
+
+            plans = json.loads((root / "plan.json").read_text())
+            self.assertEqual([item["id"] for item in plans], ["new"],
+                             (root / "summary.md").read_text())
+            self.assertEqual(set(plans[0]["platforms"]), {"facebook", "instagram"})
+            held = state["entries"][f"{route}:facebook:old"]
+            self.assertEqual(held["status"], "held")
+            self.assertTrue(held["video_quarantined"])
+            self.assertEqual(held["failure"], old["failure"])
 
     def test_penguen_silent_preupload_failure_is_skipped_for_next_safe_clip(self):
         from contextlib import ExitStack
@@ -649,6 +694,19 @@ class LinkRuntimeSafety(unittest.TestCase):
             self.assertEqual(captions["facebook"], canonical)
             self.assertIn("Sezon 1 • Bölüm 5 • Part 2/4", captions["instagram"])
 
+    def test_toonzone_txt_is_episode_and_part_specific_without_promo_or_comment_prompt(self):
+        first = runtime.toonzone_txt_text("S01E10_Don_Part1")
+        second_part = runtime.toonzone_txt_text("S01E10_Don_Part2")
+        next_episode = runtime.toonzone_txt_text("S01E11_Rigbys_Body_Part1")
+        self.assertIn("Sezon 1 • Bölüm 10 • Part 1/4", first)
+        self.assertIn("Sezon 1 • Bölüm 10 • Part 2/4", second_part)
+        self.assertIn("Sezon 1 • Bölüm 11 • Part 1/4", next_episode)
+        self.assertNotEqual(first, second_part)
+        self.assertNotEqual(first, next_episode)
+        for copy in (first, second_part, next_episode):
+            self.assertNotIn("etsy", copy.casefold())
+            self.assertNotIn("yorum", copy.casefold())
+
     def test_toonzone_invalid_filename_fails_closed_even_with_txt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1015,6 +1073,34 @@ class LinkRuntimeSafety(unittest.TestCase):
         self.assertFalse(runtime.facebook_can_continue_past_ig_rejection(
             "film", "facebook", old))
 
+    def test_empty_ordered_recovery_tick_is_noop_not_missing_publication(self):
+        runtime.record_error.reset_mock()
+        for route, page_name in (("film", "Film Mağarası"), ("toonzone", "ToonZone")):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                state = {"schema": 1, "episode_days": {}, "entries": {}}
+                with patch.dict(os.environ, {
+                    "GITHUB_STEP_SUMMARY": str(root / "summary.md"),
+                    "GITHUB_RUN_ID": "500", "VIDEO_RECOVERY_ONLY": "true",
+                }), patch.object(runtime, "ROOT", root), \
+                     patch.object(runtime, "STATE", root / "state.json"), \
+                     patch.object(runtime, "PLAN", root / "plan.json"), \
+                     patch.object(runtime, "FOLDERS", {route: "folder", "covers": "covers"}), \
+                     patch.object(runtime, "ROUTES", {route: (route, page_name)}), \
+                     patch.object(runtime, "restore", return_value=state), \
+                     patch.object(runtime, "apply_verified_migration"), \
+                     patch.object(runtime, "load_meta_auth", return_value={"pages": [
+                         {"page_name": page_name, "instagram_id": "123"}]}), \
+                     patch.object(runtime, "inventory", return_value={}), \
+                     patch.object(runtime, "graph_rows", return_value=[]), \
+                     patch.object(runtime, "target_count", return_value=0):
+                    runtime.plan()
+                report = (root / "report.md").read_text(encoding="utf-8")
+                self.assertIn("RECOVERY: no eligible ordered video", report)
+                self.assertNotIn("No eligible unpublished item below the daily target.", report)
+                self.assertEqual(json.loads((root / "plan.json").read_text()), [])
+                self.assertEqual(runtime.record_error.call_count, 0)
+
     def test_uncertain_toonzone_part_blocks_later_parts(self):
         runtime.record_error.reset_mock()
         with tempfile.TemporaryDirectory() as tmp:
@@ -1266,7 +1352,7 @@ class LinkRuntimeSafety(unittest.TestCase):
             facebook.assert_not_called()
             instagram.assert_not_called()
 
-    def test_known_ig_binary_400_queues_only_one_strict_profile_retry(self):
+    def test_unordered_ig_binary_400_quarantines_only_video(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             state_path, plan_path = root / "state.json", root / "plan.json"
@@ -1291,27 +1377,16 @@ class LinkRuntimeSafety(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     runtime.publish()
                 first = json.loads(state_path.read_text())["entries"]["penguen:instagram:vid"]
-                self.assertEqual(first["status"], "ready")
-                self.assertEqual(first["prepublish_retry_count"], 1)
+                self.assertEqual(first["status"], "held")
+                self.assertTrue(first["video_quarantined"])
+                self.assertEqual(first["failure"]["recovery_action"], "skip_this_video")
                 self.assertFalse(prepare.call_args.kwargs["film_compact"])
                 self.assertTrue(prepare.call_args.kwargs["short_reel"])
                 self.assertFalse(prepare.call_args.kwargs["prefer_remux"])
                 self.assertTrue(prepare.call_args.kwargs["force_transcode"])
                 ig.assert_called_once()
-                state = json.loads(state_path.read_text())
-                state["entries"]["penguen:instagram:vid"]["status"] = "intent"
-                runtime.save(state_path, state)
-                ig.reset_mock(side_effect=True)
-                ig.return_value = "ig-post-confirmed"
-                runtime.publish()
-                second = json.loads(state_path.read_text())["entries"]["penguen:instagram:vid"]
-                self.assertEqual(second["status"], "done")
-                self.assertEqual(second["post_id"], "ig-post-confirmed")
-                self.assertTrue(prepare.call_args.kwargs["film_compact"])
-                self.assertFalse(prepare.call_args.kwargs["short_reel"])
-                self.assertEqual(ig.call_count, 1)
 
-    def test_second_known_instagram_400_schedules_final_safe_profile(self):
+    def test_known_unordered_400_quarantines_video_without_account_hold(self):
         for route in ("penguen", "gonle"):
             with self.subTest(route=route), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -1351,9 +1426,9 @@ class LinkRuntimeSafety(unittest.TestCase):
                         self.assertTrue(flags["film_compact"])
                     upload.assert_called_once()
                 record = json.loads(state_path.read_text())["entries"][key]
-                self.assertEqual(record["status"], "ready")
-                self.assertEqual(record["prepublish_retry_count"], 2)
-                self.assertEqual(record["failure"]["recovery_next_profile"], 2)
+                self.assertEqual(record["status"], "held")
+                self.assertTrue(record["video_quarantined"])
+                self.assertEqual(record["failure"]["recovery_action"], "skip_this_video")
 
     def test_final_profile_is_normalized_and_success_is_persisted(self):
         for route in ("penguen", "gonle"):
@@ -2012,6 +2087,26 @@ class MalformedQuarantineProofTests(unittest.TestCase):
             self.assertFalse(runtime.quarantine_unordered_ig_source(
                 "tarladaki", "instagram", {"name": "192.mp4"},
                 {"failure": failure}, "hash"))
+
+
+class OrderedRetrySequenceTests(unittest.TestCase):
+    def test_successor_stays_blocked_until_retried_part_has_both_real_receipts(self):
+        plans = [
+            {"route": "film", "id": "part16", "name": "Part16.mp4",
+             "platforms": ["facebook", "instagram"]},
+            {"route": "film", "id": "part17", "name": "Part17.mp4",
+             "platforms": ["facebook", "instagram"]},
+        ]
+        state = {"entries": {
+            "film:facebook:part16": {"status": "done", "post_id": "fb-real", "file": "Part16.mp4"},
+            "film:instagram:part16": {"status": "ready", "prepublish_retry_count": 8,
+                                       "recovery_retry_not_before": "2999-01-01T00:00:00+00:00",
+                                       "file": "Part16.mp4"},
+        }}
+        self.assertFalse(runtime.ordered_predecessors_confirmed(plans, 1, plans[1], state))
+        state["entries"]["film:instagram:part16"].update(
+            status="done", post_id="ig-real")
+        self.assertTrue(runtime.ordered_predecessors_confirmed(plans, 1, plans[1], state))
 
 
 if __name__ == "__main__":
