@@ -31,4 +31,8 @@ No X post is created while disabled or in dry-run. The worker does not publish X
 
 ## Tests
 
-`python -m unittest -v test_buffer_x.py test_buffer_x_worker.py` uses offline mocks and temporary files; it does not call Buffer or publish. The dedicated PR workflow runs these focused tests under Python 3.12.
+`python -m unittest -v test_buffer_x.py test_buffer_x_worker.py test_buffer_x_reconcile_readonly.py` uses offline mocks and temporary files; it does not call Buffer or publish. The dedicated PR workflow runs these focused tests under Python 3.12.
+
+## Read-only reconciliation of ambiguous jobs
+
+The manual `Buffer X read-only queue reconciliation` workflow is limited to the `gonle` and `tarladaki` routes and queue statuses `submitting`/`uncertain`. It starts a Neon `READ ONLY` transaction, reads only job/channel metadata, and issues only the documented Buffer GraphQL `posts` query for scheduled, sending, sent, and error posts. It never calls `createPost`, changes queue state, retries a job, or prints the Buffer asset source URL. A file ID is considered an exact media match only if the Buffer asset source still contains that same Drive ID; time-near posts are reported as ambiguous candidates and must not be used to clear or retry a job. The report contains only file IDs, Buffer post IDs/statuses/times, and public external links. See [Buffer Get Posts With Assets](https://developers.buffer.com/examples/get-posts-with-assets.html) and [Posts & Scheduling](https://developers.buffer.com/guides/posts-and-scheduling.html).
