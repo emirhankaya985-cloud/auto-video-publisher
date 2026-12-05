@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import worker, { batchApi, runFallback, scheduleIsExpected, isFallbackCheckWindow } from "../cloudflare-scheduler/index.mjs";
+
+test("scheduler and batch worker target the provisioned D1 database", () => {
+  const scheduleConfig = readFileSync(new URL("../cloudflare-scheduler/wrangler.toml", import.meta.url), "utf8");
+  const batchConfig = readFileSync(new URL("../cloudflare-scheduler/wrangler.batch.toml", import.meta.url), "utf8");
+  const databaseId = "bfe80098-66e2-4d6c-9765-16e894e8b85d";
+  assert.match(scheduleConfig, new RegExp(`database_id = "${databaseId}"`));
+  assert.match(batchConfig, new RegExp(`database_id = "${databaseId}"`));
+  assert.match(scheduleConfig, /database_name = "auto-video-publisher-batches"/);
+  assert.match(batchConfig, /database_name = "auto-video-publisher-batches"/);
+});
 
 const env = {
   GITHUB_OWNER: "example-owner",
