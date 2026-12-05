@@ -204,7 +204,12 @@ export async function runFallback(
   await githubRequest(dispatchUrl, env, fetchImpl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main" }),
+    // workflow_dispatch defaults to mode=audit. A backup must explicitly
+    // request the active publisher's normal due-item path and scope.
+    body: JSON.stringify({
+      ref: "main",
+      inputs: { mode: "publish", account_scope: "standard" },
+    }),
   });
   logger.info("No recent GitHub trigger found; dispatched the existing publisher workflow.");
   return { action: "dispatched" };

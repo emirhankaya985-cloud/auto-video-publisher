@@ -69,6 +69,31 @@ class BufferClientTests(unittest.TestCase):
 
 
 class BufferWorkerTests(unittest.TestCase):
+    def test_neon_finish_types_nullable_retry_parameter(self):
+        from buffer_x import NeonBufferStore
+
+        class Connection:
+            def __init__(self):
+                self.statements = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=None):
+                self.statements.append((sql, params))
+
+        for retry_seconds in (None, 60):
+            connection = Connection()
+            store = NeonBufferStore("postgresql://unused", connect=lambda *a, **k: connection)
+            store.finish(7, "scheduled", post_id="post-1", retry_seconds=retry_seconds)
+            update_sql, params = connection.statements[0]
+            self.assertIn("CASE WHEN %s::integer IS NULL", update_sql)
+            self.assertEqual(params[5:7], (retry_seconds, retry_seconds))
+            self.assertEqual(connection.statements[1][1], (7, "scheduled", None))
+
     def test_three_channel_free_plan_guard_and_exact_mapping_names(self):
         from buffer_x_worker import configured_channels
         from unittest.mock import patch

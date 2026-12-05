@@ -398,7 +398,7 @@ class NeonBufferStore:
             conn.execute("""UPDATE buffer_x_jobs SET status=%s,buffer_post_id=COALESCE(%s,buffer_post_id),
               post_url=COALESCE(%s,post_url),buffer_due_at=COALESCE(%s::timestamptz,buffer_due_at),
               last_error_code=%s,
-              retry_after=CASE WHEN %s IS NULL THEN NULL ELSE now()+(%s * interval '1 second') END,
+              retry_after=CASE WHEN %s::integer IS NULL THEN NULL ELSE now()+(%s * interval '1 second') END,
               updated_at=now() WHERE id=%s""",
               (status, post_id, post_url, buffer_due_at, error_code, retry_seconds, retry_seconds, job_id))
             conn.execute("INSERT INTO buffer_x_events(job_id,event_type,detail_code) VALUES (%s,%s,%s)",
