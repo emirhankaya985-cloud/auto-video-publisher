@@ -149,6 +149,27 @@ class BufferApplyReconciliationTests(unittest.TestCase):
         self.assertTrue(conn.rolled_back)
         self.assertFalse(any(sql in (UPDATE_SENT_JOB, UPDATE_FAILED_JOB) for sql, _ in conn.statements))
 
+    def test_conflicting_existing_sent_permalink_aborts_batch(self):
+        plan = build_apply_plan(report(record()))
+        conn = FakeConnection([(1, "gonle", "drive-file-id-000000001", "submitting", None,
+                                "https://x.com/another/status/99")])
+        with self.assertRaisesRegex(ApplyError, "recorded_post_url_conflicts"):
+            apply_exact_sent_matches("unused", plan, apply=True, connect=lambda *_a, **_k: conn)
+        self.assertTrue(conn.rolled_back)
+        self.assertFalse(any(sql in (UPDATE_SENT_JOB, UPDATE_FAILED_JOB) for sql, _ in conn.statements))
+
+    def test_buffer_error_row_with_any_existing_permalink_aborts_batch(self):
+        plan = build_apply_plan(report(record(
+            route="tarladaki", file_id="drive-file-id-000000002", post_id="buf-error-2",
+            state="error", link=None, channel="channel-t",
+        )))
+        conn = FakeConnection([(1, "tarladaki", "drive-file-id-000000002", "submitting", None,
+                                "https://x.com/stale/status/5")])
+        with self.assertRaisesRegex(ApplyError, "failed_post_url_already_present"):
+            apply_exact_sent_matches("unused", plan, apply=True, connect=lambda *_a, **_k: conn)
+        self.assertTrue(conn.rolled_back)
+        self.assertFalse(any(sql in (UPDATE_SENT_JOB, UPDATE_FAILED_JOB) for sql, _ in conn.statements))
+
     def test_existing_buffer_post_id_duplicate_aborts_before_update(self):
         plan = build_apply_plan(report(record()))
         conn = FakeConnection([(1, "gonle", "drive-file-id-000000001", "submitting", None, None)],

@@ -183,6 +183,11 @@ def apply_exact_sent_matches(
                     raise ApplyError("channel_mismatch")
                 if str(source_id) != item["source_file_id"]:
                     raise ApplyError("source_file_id_changed")
+                if item["target_status"] == "failed" and recorded_link not in (None, ""):
+                    raise ApplyError("failed_post_url_already_present")
+                if (item["target_status"] == "sent"
+                        and recorded_link not in (None, "", item["post_url"])):
+                    raise ApplyError("recorded_post_url_conflicts")
                 if (status == item["target_status"] and recorded_post_id == item["post_id"]
                         and (item["target_status"] == "failed" or recorded_link == item["post_url"])):
                     continue  # Idempotent no-op if another safe run already applied it.
