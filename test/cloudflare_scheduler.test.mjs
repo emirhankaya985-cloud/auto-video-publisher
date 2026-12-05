@@ -8,7 +8,7 @@ const env = {
   GITHUB_TOKEN: "test-secret",
   MAIN_WORKFLOW_ID: "10",
   BACKUP_WORKFLOW_ID: "20",
-  MAIN_WORKFLOW_FILE: "omnichannel_schedule.yml",
+  MAIN_WORKFLOW_FILE: "public_link_schedule.yml",
   STALE_AFTER_MINUTES: "12",
   FALLBACK_MODE: "enabled",
 };
@@ -131,8 +131,11 @@ test("dispatches only the existing main publisher after a stale interval", async
   const dispatch = requests.find(({ init }) => init.method === "POST");
   assert.equal(result.action, "dispatched");
   assert.ok(dispatch);
-  assert.match(dispatch.url.pathname, /\/actions\/workflows\/omnichannel_schedule\.yml\/dispatches$/);
-  assert.deepEqual(JSON.parse(dispatch.init.body), { ref: "main" });
+  assert.match(dispatch.url.pathname, /\/actions\/workflows\/public_link_schedule\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(dispatch.init.body), {
+    ref: "main",
+    inputs: { mode: "publish", account_scope: "standard" },
+  });
   assert.equal(dispatch.init.headers.Authorization, "Bearer test-secret");
   assert.equal(logs.some((message) => message.includes("test-secret")), false);
 });

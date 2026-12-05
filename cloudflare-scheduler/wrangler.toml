@@ -9,9 +9,9 @@ crons = ["*/5 * * * *"]
 [vars]
 GITHUB_OWNER = "emirhankaya985-cloud"
 GITHUB_REPOSITORY = "auto-video-publisher"
-MAIN_WORKFLOW_ID = "0"
-BACKUP_WORKFLOW_ID = "0"
-MAIN_WORKFLOW_FILE = "omnichannel_schedule.yml"
+MAIN_WORKFLOW_ID = "393677921"
+BACKUP_WORKFLOW_ID = "392866659"
+MAIN_WORKFLOW_FILE = "public_link_schedule.yml"
 STALE_AFTER_MINUTES = "12"
 FALLBACK_MODE = "disabled"
 

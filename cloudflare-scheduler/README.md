@@ -8,6 +8,11 @@ never dispatches. After that check is verified, changing `FALLBACK_MODE` to
 has been no recent schedule/manual dispatch for 12 minutes and no matching
 publisher workflow is queued or running.
 
+The fallback dispatch targets the current `public_link_schedule.yml` publisher
+and explicitly supplies `mode=publish` plus `account_scope=standard`; otherwise
+the workflow's default manual mode is audit-only. The Worker remains disabled
+in `wrangler.toml` until its owner completes the reviewed Cloudflare setup.
+
 If a delayed GitHub schedule races with this check, both invocations still use
 the same GitHub concurrency group and the publisher's Drive slot/history
 guards. Those controls prevent a second publishing attempt for an already
