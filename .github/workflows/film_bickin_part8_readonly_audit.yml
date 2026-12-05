@@ -24,14 +24,13 @@ jobs:
     timeout-minutes: 15
     env:
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
-      DRIVE_TOKEN_JSON: ${{ secrets.DRIVE_TOKEN_JSON }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
       - run: pip install --require-hashes -r requirements.txt
-      - name: Read exact Bickin Part 8 file and Facebook/Instagram histories only
+      - name: Read manifest-scoped Facebook/Instagram histories only
         run: python film_bickin_part8_readonly_audit.py
       - name: Preserve only sanitized match IDs, permalinks, and statuses
         if: always()
