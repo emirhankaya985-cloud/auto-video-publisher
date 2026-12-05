@@ -6,7 +6,6 @@ Caption matches are candidates for review, never automatic publication proofs.
 from __future__ import annotations
 
 import json
-import os
 import re
 import unicodedata
 from pathlib import Path
@@ -14,10 +13,8 @@ from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
-from google.oauth2.credentials import Credentials
-from connection_audit import graph_get, graph_list
 from meta_auth_loader import load_meta_auth
-from new_meta_routes import ROUTES, verified_pages
+from new_meta_routes import verified_pages
 
 FILM_FB1_ID = "1239298989276639"
 FILM_FB2_ID = "854990964375370"
@@ -35,69 +32,47 @@ class FilmAuditError(RuntimeError):
         self.code = code
 
 
-class _DriveGetResponse:
-    def __init__(self, file_id: str, fields: str, token: str):
-        self.file_id = file_id
-        self.fields = fields
-        self.token = token
-
-    def execute(self) -> dict[str, Any]:
-        from urllib.parse import quote
-        url = "https://www.googleapis.com/drive/v3/files/" + quote(self.file_id, safe="")
-        try:
-            response = requests.get(
-                url,
-                headers={"Authorization": f"Bearer {self.token}"},
-                params={"fields": self.fields},
-                timeout=20,
-                allow_redirects=False,
-            )
-            if response.status_code != 200:
-                raise FilmAuditError("drive_metadata_get_failed")
-            body = response.json()
-        except FilmAuditError:
-            raise
-        except Exception:
-            raise FilmAuditError("drive_metadata_get_failed") from None
-        if not isinstance(body, dict):
-            raise FilmAuditError("drive_metadata_get_failed")
-        return body
-
-
-class _DriveFilesGetOnly:
-    def __init__(self, token: str):
-        self.token = token
-
-    def get(self, *, fileId: str, fields: str) -> _DriveGetResponse:
-        return _DriveGetResponse(fileId, fields, self.token)
-
-
-class _DriveGetOnlyClient:
-    """Minimal client surface exposing only Drive file metadata GET."""
-
-    def __init__(self, token: str):
-        self._files = _DriveFilesGetOnly(token)
-
-    def files(self) -> _DriveFilesGetOnly:
-        return self._files
-
-
-def _drive_get_client() -> Any:
-    """Build a Drive GET client without refreshing credentials over HTTP."""
-    raw = os.environ.get("DRIVE_TOKEN_JSON", "")
-    if not raw:
-        raise FilmAuditError("drive_credential_missing")
+def _meta_get(path: str, token: str, **params: Any) -> dict[str, Any]:
+    """Call only the fixed Meta Graph GET endpoint; never log request data."""
     try:
-        creds = Credentials.from_authorized_user_info(json.loads(raw))
+        response = requests.get(
+            f"https://graph.facebook.com/v22.0/{path}",
+            headers={"Authorization": f"Bearer {token}"},
+            params=params,
+            timeout=30,
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise FilmAuditError("meta_history_get_failed")
+        body = response.json()
+    except FilmAuditError:
+        raise
     except Exception:
-        raise FilmAuditError("drive_credential_invalid") from None
-    if not creds.valid:
-        raise FilmAuditError("drive_access_token_expired_or_missing")
-    return _DriveGetOnlyClient(creds.token)
+        raise FilmAuditError("meta_history_get_failed") from None
+    if not isinstance(body, dict) or body.get("error"):
+        raise FilmAuditError("meta_history_get_failed")
+    return body
 
 
-def _media_id(value: Any) -> str:
-    return str(value or "").rstrip("/").split("/")[-1]
+def _meta_list(path: str, token: str, fields: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    after = None
+    for _ in range(30):
+        params: dict[str, Any] = {"fields": fields, "limit": 100}
+        if after:
+            params["after"] = after
+        body = _meta_get(path, token, **params)
+        data = body.get("data")
+        if not isinstance(data, list):
+            raise FilmAuditError("meta_history_shape_invalid")
+        rows.extend(row for row in data if isinstance(row, dict))
+        paging = body.get("paging") or {}
+        if not paging.get("next"):
+            return rows
+        after = (paging.get("cursors") or {}).get("after")
+        if not after:
+            raise FilmAuditError("meta_history_pagination_incomplete")
+    raise FilmAuditError("meta_history_page_limit_reached")
 
 
 def _title_tokens(filename: str) -> set[str]:
@@ -148,27 +123,9 @@ def _candidate_posts(rows: list[dict[str, Any]], *, text_field: str,
     return [unique[key] for key in sorted(unique)]
 
 
-def _platform_result(*, source: str, platform: str, saved_id: str,
+def _platform_result(*, source: str, platform: str,
                      rows: list[dict[str, Any]], text_field: str,
                      required_author: str | None = None) -> dict[str, Any]:
-    if saved_id:
-        saved = [row for row in rows if str(row.get("id") or "") == saved_id]
-        if required_author is not None:
-            saved = [row for row in saved
-                     if str(((row.get("from") or {}).get("id")) or "") == required_author]
-        if saved:
-            row = saved[0]
-            return {
-                "source": source,
-                "platform": platform,
-                "status": "saved_id_match",
-                "matches": [{"post_id": saved_id,
-                             "permalink": _safe_permalink(
-                                 row.get("permalink_url") or row.get("permalink"), platform)}],
-            }
-        return {"source": source, "platform": platform,
-                "status": "saved_id_not_in_accessible_history", "matches": []}
-
     matches = _candidate_posts(rows, text_field=text_field,
                                required_author=required_author)
     return {
@@ -179,41 +136,27 @@ def _platform_result(*, source: str, platform: str, saved_id: str,
     }
 
 
+def _source_manifest() -> list[dict[str, str]]:
+    return [
+        {"source": key, "drive_file_id": value[0], "filename": value[1],
+         "route": value[2]}
+        for key, value in FILM_SOURCES.items()
+    ]
+
+
 def audit_bickin_part8(*, meta_auth: dict[str, Any] | None = None,
-                       drive: Any | None = None,
                        graph_get_fn: Callable[..., dict[str, Any]] | None = None,
                        graph_list_fn: Callable[..., list[dict[str, Any]]] | None = None
                        ) -> dict[str, Any]:
-    """Read Drive metadata and complete FB/IG histories; never mutate either."""
+    """Read only Meta FB/IG history; source identity comes from this manifest."""
     auth = meta_auth if meta_auth is not None else load_meta_auth()
-    get = graph_get_fn or graph_get
-    list_get = graph_list_fn or graph_list
-    if drive is None:
-        drive = _drive_get_client()
+    get = graph_get_fn or _meta_get
+    list_get = graph_list_fn or _meta_list
 
     pages_by_id = {str(row.get("page_id")): row for row in verified_pages(auth).values()}
     fb1, fb2 = pages_by_id.get(FILM_FB1_ID), pages_by_id.get(FILM_FB2_ID)
     if not fb1 or not fb2 or not fb1.get("page_token") or not fb2.get("page_token"):
         raise FilmAuditError("film_page_identity_or_token_missing")
-    folder_id = ROUTES["film"].folder_id
-
-    file_rows: dict[str, dict[str, Any]] = {}
-    for source, (file_id, expected_name, _route) in FILM_SOURCES.items():
-        try:
-            item = drive.files().get(
-                fileId=file_id,
-                fields="id,name,parents,trashed,mimeType,md5Checksum,appProperties",
-            ).execute()
-        except Exception:
-            raise FilmAuditError("drive_metadata_get_failed") from None
-        if (str(item.get("id") or "") != file_id
-                or item.get("name") != expected_name
-                or item.get("trashed") is True
-                or item.get("mimeType") != "video/mp4"
-                or folder_id not in (item.get("parents") or [])):
-            raise FilmAuditError("bickin_part8_file_identity_mismatch")
-        file_rows[source] = item
-
     for page_id, page in ((FILM_FB1_ID, fb1), (FILM_FB2_ID, fb2)):
         identity = get(page_id, page["page_token"], fields="id")
         if str(identity.get("id") or "") != page_id:
@@ -242,13 +185,7 @@ def audit_bickin_part8(*, meta_auth: dict[str, Any] | None = None,
         ("instagram", ig_rows, "caption", None),
     )
     results = []
-    for source, (file_id, _expected_name, route) in FILM_SOURCES.items():
-        props = file_rows[source].get("appProperties") or {}
-        saved = {
-            "facebook_1": _media_id(props.get("result_fb_film_1")) if route == "film" else "",
-            "facebook_2": _media_id(props.get("result_fb_film_2")) if route in {"film", "film_second"} else "",
-            "instagram": _media_id(props.get("result_ig")) if route == "film" else "",
-        }
+    for source, (_file_id, _expected_name, route) in FILM_SOURCES.items():
         # The historical alias was a Facebook-2-only FilmMagarasi route. Do
         # not attribute canonical Film Mağarası FB1/Instagram items to it.
         expected_platforms = ("facebook_2",) if route == "film_second" else (
@@ -257,13 +194,17 @@ def audit_bickin_part8(*, meta_auth: dict[str, Any] | None = None,
             if platform not in expected_platforms:
                 continue
             results.append(_platform_result(
-                source=source, platform=platform, saved_id=saved[platform],
+                source=source, platform=platform,
                 rows=rows, text_field=text_field, required_author=author,
             ))
 
     return {
         "status": "read_only_complete",
         "part": 8,
+        "source_identity": "configured_manifest",
+        "source_metadata_check": "unavailable_not_queried",
+        "saved_post_ids_used": False,
+        "source_manifest": _source_manifest(),
         "platform_results": results,
         "publishing_performed": False,
         "provider_writes_performed": False,
@@ -282,6 +223,10 @@ def main() -> int:
         report = {
             "status": "audit_failed",
             "reason": exc.code,
+            "source_identity": "configured_manifest",
+            "source_metadata_check": "unavailable_not_queried",
+            "saved_post_ids_used": False,
+            "source_manifest": _source_manifest(),
             "publishing_performed": False,
             "provider_writes_performed": False,
             "drive_writes_performed": False,
@@ -292,6 +237,10 @@ def main() -> int:
         report = {
             "status": "audit_failed",
             "reason": type(exc).__name__,
+            "source_identity": "configured_manifest",
+            "source_metadata_check": "unavailable_not_queried",
+            "saved_post_ids_used": False,
+            "source_manifest": _source_manifest(),
             "publishing_performed": False,
             "provider_writes_performed": False,
             "drive_writes_performed": False,
