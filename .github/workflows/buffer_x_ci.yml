@@ -8,6 +8,8 @@ on:
       - 'test_buffer_x_worker.py'
       - 'buffer_x_reconcile_readonly.py'
       - 'test_buffer_x_reconcile_readonly.py'
+      - 'buffer_x_apply_reconciliation.py'
+      - 'test_buffer_x_apply_reconciliation.py'
       - '.github/workflows/buffer_x_reconcile_readonly.yml'
       - 'migrations/20261126_buffer_x.sql'
       - 'BUFFER_X_INTEGRATION.md'
@@ -24,4 +26,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'requests==2.32.3'
-      - run: python -m unittest -v test_buffer_x.py test_buffer_x_worker.py test_buffer_x_reconcile_readonly.py
+      - run: python -m unittest -v test_buffer_x.py test_buffer_x_worker.py test_buffer_x_reconcile_readonly.py test_buffer_x_apply_reconciliation.py
