@@ -259,6 +259,7 @@ def build_report(
             "buffer_history_complete": bool(complete_by_route.get(route, False)),
             "candidates": [{
                 "post_id": post["id"], "buffer_status": post["status"],
+                "channel_id": post.get("channel_id"),
                 "created_at": post.get("created_at"), "due_at": post.get("due_at"),
                 "sent_at": post.get("sent_at"), "link": post.get("external_link"),
                 "source_file_id_exact": file_id in post.get("asset_source_file_ids", []),
@@ -270,6 +271,7 @@ def build_report(
         "queue_state_changed": False,
         "buffer_mutation_performed": False,
         "posts_requested_statuses": list(BUFFER_POST_STATUSES),
+        "channel_ids_by_route": channel_by_route,
         "history_complete_by_route": {route: bool(complete_by_route.get(route, False)) for route in ALLOWED_ROUTES},
         "jobs": result_jobs,
     }
