@@ -1,9 +1,5 @@
 name: ToonZone 15-minute daily video review (Telegram only)
 on:
-  schedule:
-    # 15:00–16:30 Istanbul, seven 15-minute slots. UTC+3 year-round.
-    - cron: '0,15,30,45 12 * * *'
-    - cron: '0,15,30 13 * * *'
   workflow_dispatch:
   pull_request:
     paths:
@@ -30,7 +26,7 @@ jobs:
       - run: python -m unittest -v test_toonzone_daily_review.py test_sequential_toonzone_review.py
   review:
     needs: test
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: ${{ false }} # ToonZone frozen: no staged Telegram reviews.
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:

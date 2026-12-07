@@ -384,6 +384,10 @@ jobs:
             echo "Batch test yalnızca Film Instagram upload-only modunda kullanılabilir."
             exit 1
           fi
+          if [ "$FORCE_ROUTE" = "toonzone" ] || [ "$BACKFILL_ROUTE" = "toonzone" ] || [ "$TOONZONE_IG_UPLOAD_ONLY" = "true" ] || [ -n "$TOONZONE_PART" ]; then
+            echo "ToonZone donduruldu: yayın yolu kapalı."
+            exit 0
+          fi
           if [ -n "$BACKFILL_ROUTE" ]; then
             python daily_backfill.py
           else

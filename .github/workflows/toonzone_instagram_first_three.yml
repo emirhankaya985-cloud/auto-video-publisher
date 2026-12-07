@@ -36,7 +36,7 @@ jobs:
       - run: python migration_985_tests.py
   publish:
     needs: verify
-    if: github.repository == 'emirhankaya985-cloud/auto-video-publisher' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.run_attempt == 1
+    if: ${{ false }} # ToonZone frozen by owner.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     concurrency:

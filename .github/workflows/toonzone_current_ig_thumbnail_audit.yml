@@ -1,8 +1,5 @@
 name: ToonZone current IG thumbnail vs exact Drive PNG (read only)
 on:
-  schedule:
-    # Read-only cover check at 22:07 TRT. GitHub cron can start late.
-    - cron: '7 19 * * *'
   pull_request:
     paths:
       - 'toonzone_current_ig_thumbnail_audit.py'

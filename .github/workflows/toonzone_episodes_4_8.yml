@@ -95,18 +95,11 @@ jobs:
           retention-days: 30
   publish:
     needs: [tests, live-audit]
+    if: ${{ false }} # ToonZone frozen by owner.
     # Share the normal publisher lock across reserve, persisted intent and POSTs.
     concurrency:
       group: public-drive-recovery-toonzone
       cancel-in-progress: false
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.mode == 'publish' &&
-      needs.live-audit.outputs.release_ready == 'true' &&
-      vars.TOONZONE_RIGHTS_APPROVED == 'true' &&
-      vars.TOONZONE_RELEASE_4_8 == 'true' &&
-      github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
