@@ -7,6 +7,16 @@ from buffer_x_worker import CHANNEL_CONFIG, configured_channels, plan_artifacts
 
 
 class BufferWorkerTests(unittest.TestCase):
+    def test_idle_five_minute_tick_never_calls_buffer_api(self):
+        from buffer_x_worker import run
+        with patch.dict("os.environ", {"BUFFER_API_KEY": "dummy", "DASHBOARD_DATABASE_URL": "dummy",
+                                    "BUFFER_X_DURABLE_ONLY": "true"}, clear=True), \
+             patch("buffer_x_worker.NeonBufferStore") as store, \
+             patch("buffer_x_worker.BufferClient") as client:
+            store.return_value.has_due_work.return_value = False
+            self.assertEqual(run()["status"], "idle")
+            client.assert_not_called()
+
     def test_configured_channel_mappings_enforce_free_plan_and_uniqueness(self):
         env = {"BUFFER_X_CHANNEL_ID_TARLADAKI": "x1",
                "BUFFER_X_CHANNEL_ID_FILM": "x2",

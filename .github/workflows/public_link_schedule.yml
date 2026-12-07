@@ -393,6 +393,20 @@ jobs:
           OUTCOME_PUBLISH: ${{ steps.publish.outcome }}
           OUTCOME_NOTIFY: ${{ (steps.notify_plan.outcome == 'failure' || steps.notify_intent.outcome == 'failure' || steps.notify.outcome == 'failure') && 'failure' || steps.notify.outcome }}
         run: python publisher_incident_report.py
+      - name: Save sanitized per-account diagnosis in Neon
+        if: ${{ always() && steps.plan.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          python -m pip install 'psycopg[binary]==3.2.9' 'openpyxl==3.1.5'
+          python publication_diagnostics.py
+      - name: Keep Excel diagnosis table
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-diagnostics-${{ matrix.account_scope }}
+          path: link-runtime/publication-diagnostics.xlsx
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Preserve final incident report including notification failures
         if: always()
         uses: actions/upload-artifact@v4

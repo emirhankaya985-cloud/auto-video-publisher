@@ -173,6 +173,8 @@ def run(root: Path = Path(".")) -> dict[str, Any]:
 
     store = NeonBufferStore(database_url)
     store.apply_migration()
+    if os.getenv("BUFFER_X_DURABLE_ONLY", "false").lower() == "true" and not store.has_due_work():
+        return {"status": "idle", "queued": 0, "results": []}
     notifier = Notifier(store)
     client = BufferClient(key,
         on_usage=lambda op, hdrs, status, outcome: store.record_usage(
