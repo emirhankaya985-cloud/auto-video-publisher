@@ -1,4 +1,4 @@
-"""Hourly read-only Buffer X audit. Never retries or creates a post."""
+"""Five-minute read-only Buffer X audit. Never retries or creates a post."""
 from __future__ import annotations
 
 import json
@@ -7,8 +7,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from buffer_x_reconcile_readonly import (
-    ALLOWED_ROUTES, CHANNEL_SELECT, ReconcileError, fetch_channel_posts,
+    ALLOWED_ROUTES, CHANNEL_SELECT, ReconcileError, _read_only_graphql,
 )
+
+WATCH_QUERY = """query BufferXWatch($organizationId: OrganizationId!,
+  $first: ChannelId!, $second: ChannelId!) {
+  posts(first: 100, input: {organizationId: $organizationId,
+    filter: {channelIds: [$first, $second], status: [scheduled, sending, sent, error]}}) {
+    edges { node { id status channelId dueAt } }
+    pageInfo { hasNextPage }
+  }
+}"""
 
 
 def audit(channels, posts_by_route, now=None):
@@ -56,12 +65,22 @@ def run():
     channels = [dict(zip(("channel_key", "organization_id", "channel_id"), row)) for row in rows]
     if not channels or any(c["channel_key"] not in ALLOWED_ROUTES for c in channels):
         raise ReconcileError("channel_mapping_missing", phase="configuration")
-    posts_by_route = {}
-    for channel in channels:
-        posts, truncated = fetch_channel_posts(api_key, channel["organization_id"], channel["channel_id"])
-        if truncated:
-            raise ReconcileError("post_history_truncated", phase="buffer_read")
-        posts_by_route[channel["channel_key"]] = posts
+    if len(channels) != 2 or len({c["organization_id"] for c in channels}) != 1:
+        raise ReconcileError("expected_two_channels_same_org", phase="configuration")
+    data = _read_only_graphql(api_key, WATCH_QUERY, {
+        "organizationId": channels[0]["organization_id"],
+        "first": channels[0]["channel_id"], "second": channels[1]["channel_id"]})
+    connection = data.get("posts") or {}
+    if not isinstance(connection.get("edges"), list) or (connection.get("pageInfo") or {}).get("hasNextPage"):
+        raise ReconcileError("post_history_incomplete", phase="buffer_read")
+    posts_by_route = {channel["channel_key"]: [] for channel in channels}
+    by_id = {channel["channel_id"]: channel["channel_key"] for channel in channels}
+    for edge in connection["edges"]:
+        node = (edge or {}).get("node") or {}
+        route = by_id.get(node.get("channelId"))
+        if route:
+            posts_by_route[route].append({"id": node.get("id"), "status": node.get("status"),
+                                          "due_at": node.get("dueAt")})
     return audit(channels, posts_by_route)
 
 
