@@ -376,7 +376,8 @@ class NeonBufferStore:
         with self._connect(self._url, connect_timeout=10, sslmode="require") as conn:
             row = conn.execute("""WITH candidate AS (
               SELECT j.id FROM buffer_x_jobs j JOIN buffer_x_channels c USING(channel_key)
-              WHERE j.status='pending' AND j.rights_approved AND c.active
+              WHERE j.status='pending' AND j.channel_key <> 'toonzone'
+                AND j.rights_approved AND c.active
                 AND NOT c.is_disconnected AND NOT c.is_locked
                 AND (j.due_at IS NULL OR j.due_at <= now())
                 AND (j.retry_after IS NULL OR j.retry_after <= now())
@@ -409,7 +410,7 @@ class NeonBufferStore:
             rows = conn.execute("""SELECT id,buffer_post_id,channel_key FROM buffer_x_jobs
               WHERE status='scheduled' AND buffer_post_id IS NOT NULL
                 AND COALESCE(buffer_due_at,due_at) < now()-interval '5 minutes'
-                AND (last_verified_at IS NULL OR last_verified_at < now()-interval '6 hours')
+                AND (last_verified_at IS NULL OR last_verified_at < now()-interval '5 minutes')
               ORDER BY COALESCE(buffer_due_at,due_at) LIMIT %s""", (limit,)).fetchall()
         return [dict(zip(("id", "post_id", "channel_key"), row)) for row in rows]
 
