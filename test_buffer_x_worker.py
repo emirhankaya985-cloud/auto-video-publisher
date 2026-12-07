@@ -13,11 +13,11 @@ class BufferWorkerTests(unittest.TestCase):
                "BUFFER_X_CHANNEL_ID_FILM_SAHNELERI": "x3"}
         with patch.dict("os.environ", env, clear=True):
             self.assertEqual(len(configured_channels()), 3)
-        with patch.dict("os.environ", {**env, "BUFFER_X_CHANNEL_ID_TOONZONE": "x4"}, clear=True):
+        with patch.dict("os.environ", {**env, "BUFFER_X_CHANNEL_ID_DAILY_LAUGH": "x4"}, clear=True):
             with self.assertRaisesRegex(Exception, "free_channel_limit_exceeded"):
                 configured_channels()
         with patch.dict("os.environ", {"BUFFER_X_CHANNEL_ID_FILM": "same",
-                                       "BUFFER_X_CHANNEL_ID_TOONZONE": "same"}, clear=True):
+                                       "BUFFER_X_CHANNEL_ID_DAILY_LAUGH": "same"}, clear=True):
             with self.assertRaisesRegex(Exception, "duplicate_channel_mapping"):
                 configured_channels()
 
@@ -35,6 +35,17 @@ class BufferWorkerTests(unittest.TestCase):
     def test_film_scenes_route_is_separate(self):
         self.assertIn("film_sahneleri", CHANNEL_CONFIG)
         self.assertEqual(CHANNEL_CONFIG["film_sahneleri"][1], "FILM_SAHNELERI")
+
+    def test_frozen_toonzone_is_ignored(self):
+        import json
+        self.assertNotIn("toonzone", CHANNEL_CONFIG)
+        with patch.dict("os.environ", {"BUFFER_X_CHANNEL_ID_TOONZONE": "old-channel"}, clear=True):
+            self.assertEqual(configured_channels(), {})
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "link-state-intent-toonzone"
+            folder.mkdir()
+            (folder / "plan.json").write_text(json.dumps([{"route": "toonzone", "id": "old-file"}]))
+            self.assertEqual(plan_artifacts(Path(tmp)), [])
 
 
 if __name__ == "__main__":

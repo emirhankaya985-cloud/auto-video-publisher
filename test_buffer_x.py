@@ -69,6 +69,31 @@ class BufferClientTests(unittest.TestCase):
 
 
 class BufferWorkerTests(unittest.TestCase):
+    def test_due_status_is_rechecked_every_five_minutes_without_claiming_toonzone(self):
+        from buffer_x import NeonBufferStore
+
+        class Connection:
+            def __init__(self):
+                self.statements = []
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def execute(self, sql, params=None):
+                self.statements.append((sql, params))
+                return self
+            def fetchall(self):
+                return []
+            def fetchone(self):
+                return None
+
+        connection = Connection()
+        store = NeonBufferStore("postgresql://unused", connect=lambda *a, **k: connection)
+        self.assertEqual(store.due_for_verification(), [])
+        self.assertIn("last_verified_at < now()-interval '5 minutes'", connection.statements[0][0])
+        self.assertIsNone(store.claim_one())
+        self.assertIn("j.channel_key <> 'toonzone'", connection.statements[1][0])
+
     def test_neon_finish_types_nullable_retry_parameter(self):
         from buffer_x import NeonBufferStore
 
@@ -101,7 +126,7 @@ class BufferWorkerTests(unittest.TestCase):
                "BUFFER_X_CHANNEL_ID_FILM_SAHNELERI": "x3"}
         with patch.dict("os.environ", env, clear=True):
             self.assertEqual(len(configured_channels()), 3)
-        env["BUFFER_X_CHANNEL_ID_TOONZONE"] = "x4"
+        env["BUFFER_X_CHANNEL_ID_DAILY_LAUGH"] = "x4"
         with patch.dict("os.environ", env, clear=True):
             with self.assertRaisesRegex(Exception, "free_channel_limit_exceeded"):
                 configured_channels()

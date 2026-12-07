@@ -24,7 +24,7 @@ CHANNEL_CONFIG = {
     "penguen": ("Beyinsiz Penguen", "PENGUEN"),
     "daily_laugh": ("Daily Laugh Lab", "DAILY_LAUGH"),
     "film": ("Film Mağarası", "FILM"),
-    "toonzone": ("ToonZone", "TOONZONE"),
+    # Owner froze ToonZone: do not stage or map its Buffer channel.
     "film_sahneleri": ("Film Sahneleri", "FILM_SAHNELERI"),
 }
 
