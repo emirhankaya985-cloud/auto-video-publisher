@@ -49,3 +49,20 @@ jobs:
           path: link-runtime/buffer-x-summary.json
           if-no-files-found: ignore
           retention-days: 7
+      - name: Generate cumulative publication Excel
+        if: always() && hashFiles('link-runtime/buffer-x-summary.json') != ''
+        continue-on-error: true
+        env:
+          DASHBOARD_DATABASE_URL: ${{ secrets.DASHBOARD_DATABASE_URL }}
+        run: |
+          if python -c 'import json,sys; sys.exit(0 if json.load(open("link-runtime/buffer-x-summary.json")).get("status") in ("idle","dry_run","connection_checked") else 1)'; then exit 0; fi
+          python -m pip install 'psycopg[binary]==3.2.9' 'openpyxl==3.1.5'
+          python publication_history.py export
+      - name: Preserve cumulative Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-history
+          path: link-runtime/publication-history.xlsx
+          if-no-files-found: ignore
+          retention-days: 90

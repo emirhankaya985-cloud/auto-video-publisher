@@ -126,3 +126,19 @@ jobs:
           path: threads-runtime/plan.json
           if-no-files-found: ignore
           retention-days: 30
+      - name: Generate cumulative publication Excel
+        if: always()
+        continue-on-error: true
+        env:
+          DASHBOARD_DATABASE_URL: ${{ secrets.DASHBOARD_DATABASE_URL }}
+        run: |
+          python -m pip install 'psycopg[binary]==3.2.9' 'openpyxl==3.1.5'
+          python publication_history.py threads
+      - name: Preserve cumulative Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-history
+          path: link-runtime/publication-history.xlsx
+          if-no-files-found: warn
+          retention-days: 90
