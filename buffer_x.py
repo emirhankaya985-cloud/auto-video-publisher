@@ -414,6 +414,21 @@ class NeonBufferStore:
               ORDER BY COALESCE(buffer_due_at,due_at) LIMIT %s""", (limit,)).fetchall()
         return [dict(zip(("id", "post_id", "channel_key"), row)) for row in rows]
 
+    def has_due_work(self) -> bool:
+        """Cheap local ledger check before the frequent Buffer API poll."""
+        with self._connect(self._url, connect_timeout=10, sslmode="require") as conn:
+            row = conn.execute("""SELECT EXISTS (
+              SELECT 1 FROM buffer_x_jobs j JOIN buffer_x_channels c USING(channel_key)
+              WHERE j.channel_key <> 'toonzone' AND j.rights_approved AND c.active
+                AND NOT c.is_disconnected AND NOT c.is_locked AND (
+                  (j.status='pending' AND (j.due_at IS NULL OR j.due_at <= now())
+                   AND (j.retry_after IS NULL OR j.retry_after <= now())) OR
+                  (j.status='scheduled' AND j.buffer_post_id IS NOT NULL
+                   AND COALESCE(j.buffer_due_at,j.due_at) < now()-interval '5 minutes'
+                   AND (j.last_verified_at IS NULL OR j.last_verified_at < now()-interval '5 minutes'))
+                ))""").fetchone()
+        return bool(row and row[0])
+
     def verify_post(self, job_id: int, status: str, post_url: str | None) -> None:
         if status not in {"scheduled", "sent", "error"}:
             status = "scheduled"

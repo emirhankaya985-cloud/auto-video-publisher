@@ -22,6 +22,7 @@ jobs:
       BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY_1 }}
       DASHBOARD_DATABASE_URL: ${{ secrets.DASHBOARD_DATABASE_URL }}
       BUFFER_X_ENABLED: 'true'
+      BUFFER_X_DURABLE_ONLY: 'true'
       BUFFER_X_DRY_RUN: ${{ vars.BUFFER_X_DRY_RUN == 'false' && 'false' || 'true' }}
       BUFFER_X_CHANNEL_ID_TARLADAKI: ${{ vars.BUFFER_X_CHANNEL_ID_TARLADAKI }}
       BUFFER_X_CHANNEL_ID_GONLE: ${{ vars.BUFFER_X_CHANNEL_ID_GONLE }}
