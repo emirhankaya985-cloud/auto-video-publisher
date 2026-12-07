@@ -1818,13 +1818,14 @@ def plan(audit=False):
                             "EXISTING VERIFIED: exact Film post ID, remote "
                             "timestamp and caption match; no new upload.")
                         continue
-                    if (source in {"humor", "gonle", "daily_laugh"}
-                            and existing.get("status") not in {"intent", "uncertain", "held"}):
+                    if (source == "gonle" or
+                            (source in {"humor", "daily_laugh"}
+                             and existing.get("status") not in {"intent", "uncertain", "held"})):
                         # Several real posts use this caption, but none proves
                         # which Drive file was sent. Even a partial existing
                         # ledger must not stop unrelated unordered candidates.
                         # Preserve its evidence; never invent or replace an ID.
-                        report.append(f"SKIP {page_name} {item['name']} {p}: repeated remote caption; source unverified.")
+                        report.append(f"SKIP {page_name} {item['name']} {p}: repeated remote caption; source unverified; preserve prior intent.")
                         skip_unproven_candidate = True
                     else:
                         report.append("HELD: multiple Meta posts share the same caption; manual reconciliation required.")

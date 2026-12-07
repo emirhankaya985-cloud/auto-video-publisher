@@ -2002,8 +2002,8 @@ class LinkRuntimeSafety(unittest.TestCase):
             self.assertNotIn("daily_laugh:facebook:id-102", state)
             self.assertIn("HELD: multiple Meta posts share the same caption", (root / "report.md").read_text())
 
-    def test_gonle_existing_uncertain_intent_stays_held_on_duplicate_caption(self):
-        """Do not evade an actual uncertain Meta POST by skipping its source."""
+    def test_gonle_uncertain_source_stays_held_while_next_unique_is_planned(self):
+        """Preserve the uncertain source; only a different unique source can advance."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             body = "Gönle Düşen · Video 101\n\nApproved comedy text"
@@ -2041,12 +2041,14 @@ class LinkRuntimeSafety(unittest.TestCase):
                     patch.object(runtime, "target_count", return_value=5), \
                     patch.object(runtime, "copies", side_effect=captions):
                 runtime.plan()
-            self.assertEqual(json.loads((root / "plan.json").read_text()), [])
+            planned = json.loads((root / "plan.json").read_text())
+            self.assertEqual(len(planned), 1)
+            self.assertEqual(planned[0]["name"], "102.mp4")
             state = json.loads((root / "state.json").read_text())["entries"]
             self.assertEqual(state["gonle:facebook:id-101"]["status"], "uncertain")
             self.assertNotIn("post_id", state["gonle:facebook:id-101"])
-            self.assertNotIn("gonle:facebook:id-102", state)
-            self.assertIn("HELD: multiple Meta posts share the same caption", (root / "report.md").read_text())
+            self.assertEqual(state["gonle:facebook:id-102"]["status"], "intent")
+            self.assertIn("SKIP Gönle Düşen 101.mp4", (root / "report.md").read_text())
 
     def test_saved_tagged_caption_stays_exact_on_ready_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
