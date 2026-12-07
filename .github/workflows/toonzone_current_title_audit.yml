@@ -1,8 +1,5 @@
 name: ToonZone exact live title and Part audit (read only)
 on:
-  schedule:
-    # Daily at 22:17 TRT; GitHub can delay scheduled starts.
-    - cron: '17 19 * * *'
   pull_request:
     paths:
       - 'toonzone_current_title_audit.py'

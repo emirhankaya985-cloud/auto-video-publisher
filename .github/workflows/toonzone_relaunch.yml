@@ -35,11 +35,7 @@ jobs:
 
   relaunch:
     needs: tests
-    if: >-
-      github.repository == 'emirhankaya985-cloud/auto-video-publisher' &&
-      github.ref == 'refs/heads/main' &&
-      github.run_attempt == 1 &&
-      github.event_name == 'workflow_dispatch'
+    if: ${{ false }} # ToonZone frozen by owner.
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:

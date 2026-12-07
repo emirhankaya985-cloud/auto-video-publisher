@@ -4,16 +4,14 @@ on:
   schedule:
     # Daily Laugh: 08:40 TRT, after yesterday's final 22:00 New York slot.
     - cron: '40 5 * * *'
-    # ToonZone: 13:40 TRT, after four 12:00–12:30 Istanbul parts.
-    - cron: '40 10 * * *'
   workflow_dispatch:
     inputs:
       route:
         description: Check only one route without any Meta writes
         type: choice
         required: true
-        default: toonzone
-        options: [toonzone, daily_laugh]
+        default: daily_laugh
+        options: [daily_laugh]
 
 permissions:
   contents: read
@@ -25,7 +23,7 @@ concurrency:
 
 jobs:
   check:
-    if: vars.LINK_AUTOMATION_ENABLED == 'true'
+    if: vars.LINK_AUTOMATION_ENABLED == 'true' && inputs.route != 'toonzone'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -33,7 +31,7 @@ jobs:
       CORRELATE_PUBLISHER_ALERTS: true
       # Preserve exact missed-target verdicts in artifacts, not repeated phone alarms.
       QUIET_FAILURE_NOTIFICATIONS: 'true'
-      TARGET_ROUTE: ${{ inputs.route || (github.event.schedule == '40 10 * * *' && 'toonzone' || 'daily_laugh') }}
+      TARGET_ROUTE: ${{ inputs.route || 'daily_laugh' }}
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
       # Same saved Page token inventory as publisher; counts still require live GETs.
 
