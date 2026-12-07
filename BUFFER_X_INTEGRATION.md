@@ -35,6 +35,33 @@ No X post is created while disabled or in dry-run. The worker does not publish X
 
 ## Read-only reconciliation of ambiguous jobs
 
+## Five-minute publication watch and guarded retry
+
+`buffer_x_watch.yml` checks the two configured X channels every five minutes using one
+read-only Buffer API request per tick. It records recent failed posts and empty
+24-hour queues in a redacted artifact and fails the check when attention is needed.
+GitHub scheduled workflows can start late; five minutes is the requested interval,
+not a real-time delivery guarantee. The audit cannot manufacture new videos for an
+empty queue.
+
+If the existing `BUFFER_X_ENABLED=true` and `BUFFER_X_DRY_RUN=false` production
+switches are both set, the follow-up step may retry a failed post **by its existing
+Buffer post ID** using `publishPostNow`. Only Gönle Düşen and Tarladaki Fasulye
+jobs with an exact Drive source match, current channel mapping, and no other
+scheduled/sending/sent copy qualify. It reserves each attempt before the network
+call, waits at least 30 minutes between attempts, and caps at three. An ambiguous
+API result locks the post for manual reconciliation. Recovery runs at most once
+per fifteen minutes to preserve API quota. A later check records `sent`
+only when Buffer supplies an external X link and the source/channel match.
+Posts with no durable matching job, including manually added Buffer posts, are
+reported but never automatically retried. ToonZone is excluded.
+
+The API permits retrying an error post via the experimental `publishPostNow`
+mutation; this is subject to Buffer API changes and X network failures. The
+watch uses roughly 288 reads per day before retries. Persistent failures can
+add up to 96 more reads for each affected route;
+rate-limit or incomplete history must stop retries rather than weaken checks.
+
 The manual `Buffer X read-only reconciliation with optional guarded apply` workflow is limited to the `gonle` and `tarladaki` routes and queue statuses `submitting`/`uncertain`. It defaults to read-only: the `apply_exact_sent_matches` input is `false`. The read phase starts a Neon `READ ONLY` transaction and issues only the documented Buffer GraphQL `posts` query. It never calls `createPost` or prints a Buffer asset source URL. A Drive file ID is an exact media match only if the Buffer asset source contains that same ID; time-only candidates remain held.
 
 If an operator explicitly dispatches this workflow from `main` with `apply_exact_sent_matches=true`, the second phase rechecks the same-run report and runs a separate serializable Neon transaction. It updates only unique exact-source matches on the mapped channel: Buffer `sent` plus a post ID and external link becomes queue `sent`; Buffer `error` with an exact source match and post ID becomes queue `failed` with stable `buffer_post_failed` and no retry. Each row update and its event record are committed atomically. Stale states, channel/file mismatches, duplicate IDs, incomplete Buffer history, missing links for sent posts, and time-only matches abort or remain held. The failed Buffer post itself is never modified; the queue error row cannot become pending or be retried by the worker. This opt-in path was tested only with offline mocks; no live database write or workflow dispatch has been performed.
