@@ -10,7 +10,9 @@ on:
       - 'test_buffer_x_reconcile_readonly.py'
       - 'buffer_x_apply_reconciliation.py'
       - 'buffer_x_watch.py'
+      - 'buffer_x_recover.py'
       - 'test_buffer_x_watch.py'
+      - 'test_buffer_x_recover.py'
       - '.github/workflows/buffer_x_watch.yml'
       - 'test_buffer_x_apply_reconciliation.py'
       - '.github/workflows/buffer_x_reconcile_readonly.yml'
@@ -29,4 +31,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'requests==2.32.3'
-      - run: python -m unittest -v test_buffer_x.py test_buffer_x_worker.py test_buffer_x_reconcile_readonly.py test_buffer_x_apply_reconciliation.py test_buffer_x_watch.py
+      - run: python -m unittest -v test_buffer_x.py test_buffer_x_worker.py test_buffer_x_reconcile_readonly.py test_buffer_x_apply_reconciliation.py test_buffer_x_watch.py test_buffer_x_recover.py
