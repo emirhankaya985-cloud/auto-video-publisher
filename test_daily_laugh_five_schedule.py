@@ -78,7 +78,9 @@ class DailyLaughFiveSlotsTests(unittest.TestCase):
         self.assertIn("vars.AUTOMATION_ENABLED == 'true'", main)
         self.assertIn("  schedule:", active_meta)
         self.assertIn("7 1,2,13,14,16,17,19,20,22,23 * * *", active_meta)
-        self.assertIn("7,17,27,37 9 * * *", active_meta)
+        self.assertIn("7 6,9,12,15,18 * * *", active_meta)
+        self.assertIn("37 6,9,12,15,18 * * *", active_meta)
+        self.assertIn("*/15 * * * *", active_meta)
         self.assertIn("matrix.account_scope", active_meta)
         self.assertIn("fail-fast: false", active_meta)
 

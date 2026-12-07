@@ -74,6 +74,50 @@ def collect(root, mode, run, attempt, scope):
     return rows
 
 
+def historical_rows(state, threads):
+    """Retain archived states separately from new per-run observations."""
+    result = []
+    for group, entries in (("meta", state.get("entries", {})),
+                           ("youtube", state.get("youtube_entries", {})),
+                           ("threads", threads.get("records", {}))):
+        for key, row in entries.items():
+            platform = row.get("platform") if group == "meta" else group
+            if platform not in ("facebook", "instagram", "youtube", "threads"):
+                continue
+            post = row.get("post_id")
+            if not row.get("route") or not (post or row.get("run_id") or row.get("intent_run_id")):
+                continue
+            run = row.get("publication_run_id") or row.get("run_id") or row.get("intent_run_id")
+            verification = row.get("verification_status") or (
+                "archived_verified" if group == "threads" and row.get("status") == "verified"
+                else "archived_only")
+            failure = row.get("failure")
+            if isinstance(failure, dict):
+                failure = failure.get("reason")
+            values = (run, row.get("attempt"), row.get("route"), platform, row.get("file"),
+                      "arşiv kaydı", row.get("status"), post, verification, failure,
+                      row.get("published_at_utc"), row.get("source_id"))
+            identity = hashlib.sha256(json.dumps(["archive", group, key]).encode()).hexdigest()
+            result.append((identity, tuple(map(label, values))))
+    return result
+
+
+def backfill():
+    from publication_github_progress import restore_publication_state
+    from publisher_alert_history import restore
+    from threads_live_publish import NAMES, WORKFLOW
+    state, threads, errors = {}, {}, []
+    try:
+        state = restore_publication_state()
+    except Exception:
+        errors.append("meta_archive_unavailable")
+    try:
+        threads = restore(names=NAMES, workflow_path=WORKFLOW)
+    except Exception:
+        errors.append("threads_archive_unavailable")
+    return historical_rows(state, threads), errors
+
+
 def persist(conn, rows):
     # Serialize initial table creation across independently scheduled jobs.
     conn.execute("SELECT pg_advisory_xact_lock(985120726)")
@@ -122,6 +166,29 @@ def export(conn, output):
             current.append([label(v.isoformat() if isinstance(v, datetime) else v) for v in row])
             for cell in current[current.max_row]:
                 cell.data_type = "s"
+    # Existing dashboard receipts and provider observations include posts created
+    # outside the main workflow. Never label an unmatched post as definitely manual.
+    observed = book.create_sheet("Gözlenen Gönderiler")
+    observed.append(("Hesap", "Platform", "Gönderi ID", "Kanıt türü",
+                     "İlk kanıt UTC", "Son kanıt UTC", "İçerik"))
+    if conn.execute("SELECT to_regclass('social_accounts')").fetchone()[0]:
+        if conn.execute("SELECT to_regclass('publication_events')").fetchone()[0]:
+            for row in conn.execute("""SELECT a.account_name,a.platform,p.platform_post_id,
+                    'publication_receipt',p.occurred_at,p.occurred_at,p.content_ref
+                    FROM publication_events p JOIN social_accounts a ON a.id=p.account_id
+                    WHERE p.status='published' AND p.platform_post_id IS NOT NULL
+                    ORDER BY p.occurred_at"""):
+                observed.append([label(v.isoformat() if isinstance(v, datetime) else v) for v in row])
+        if conn.execute("SELECT to_regclass('metric_snapshots')").fetchone()[0]:
+            for row in conn.execute("""SELECT a.account_name,a.platform,m.post_id,
+                    'provider_observation_origin_unknown',min(m.measured_at),max(m.measured_at),''
+                    FROM metric_snapshots m JOIN social_accounts a ON a.id=m.account_id
+                    WHERE m.status='ok' AND m.post_id IS NOT NULL AND m.post_id <> ''
+                    GROUP BY a.account_name,a.platform,m.post_id ORDER BY min(m.measured_at)"""):
+                observed.append([label(v.isoformat() if isinstance(v, datetime) else v) for v in row])
+    for row in observed.iter_rows(min_row=2):
+        for cell in row:
+            cell.data_type = "s"
     for tab in book:
         tab.freeze_panes = "A2"
         tab.auto_filter.ref = tab.dimensions
@@ -137,7 +204,7 @@ def export(conn, output):
 def main():
     import psycopg
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("publisher", "threads", "export"))
+    parser.add_argument("mode", choices=("publisher", "threads", "export", "backfill"))
     args = parser.parse_args()
     run = os.environ["GITHUB_RUN_ID"]
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
@@ -145,7 +212,11 @@ def main():
     if not run.isdecimal() or not attempt.isdecimal():
         raise ValueError("invalid_audit_run")
     root = Path("threads-runtime" if args.mode == "threads" else "link-runtime")
-    rows = collect(root, args.mode, run, attempt, scope)
+    errors = []
+    if args.mode == "backfill":
+        rows, errors = backfill()
+    else:
+        rows = collect(root, args.mode, run, attempt, scope)
     with psycopg.connect(os.environ["DASHBOARD_DATABASE_URL"], connect_timeout=10,
                          sslmode="require") as conn:
         persist(conn, rows)
@@ -154,6 +225,9 @@ def main():
                              sslmode="require") as conn:
             export(conn, Path("link-runtime/publication-history.xlsx"))
     print("Publication audit saved:", len(rows))
+    if errors:
+        print("::warning::Archive coverage incomplete: " + ",".join(errors))
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

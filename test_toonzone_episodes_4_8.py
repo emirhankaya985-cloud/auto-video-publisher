@@ -235,8 +235,10 @@ class ToonZoneBatchTests(unittest.TestCase):
         self.assertIn("public-drive-recovery-", normal["jobs"]["meta"]["concurrency"]["group"])
         self.assertIn("matrix.account_scope", normal["jobs"]["meta"]["concurrency"]["group"])
         self.assertIs(job["concurrency"]["cancel-in-progress"], False)
-        self.assertIn("vars.TOONZONE_RIGHTS_APPROVED == 'true'", job["if"])
-        self.assertIn("github.run_attempt == 1", job["if"])
+        # Owner froze all ToonZone publishing; do not reopen it for a test.
+        self.assertEqual(job["if"], "${{ false }}")
+        self.assertIn("TOONZONE_RIGHTS_APPROVED", job["env"])
+        self.assertIn("TOONZONE_RELEASE_4_8", job["env"])
 
     def test_audit_authorization_only_after_both_release_gates(self):
         for reserve, env, expected in (
@@ -679,12 +681,12 @@ class ToonZoneBatchTests(unittest.TestCase):
         workflow = (Path(__file__).parent / ".github" / "workflows"
                     / "toonzone_episodes_4_8.yml").read_text(encoding="utf-8")
         self.assertIn("release_ready: ${{ steps.eligibility.outputs.release_ready }}", workflow)
-        self.assertIn("needs.live-audit.outputs.release_ready == 'true'", workflow)
+        self.assertIn("if: ${{ false }} # ToonZone frozen by owner.", workflow)
         self.assertIn('verdict.get("safe_to_reserve") is True', workflow)
         self.assertIn("and verdict.get(\"previously_verified\", 0) + verdict.get(\"prepared_parts\", 0) == 20", workflow)
         self.assertIn("and verdict.get(\"posts_created\") == 0", workflow)
-        self.assertIn("vars.TOONZONE_RIGHTS_APPROVED == 'true'", workflow)
-        self.assertIn("vars.TOONZONE_RELEASE_4_8 == 'true'", workflow)
+        self.assertIn("vars.TOONZONE_RIGHTS_APPROVED", workflow)
+        self.assertIn("vars.TOONZONE_RELEASE_4_8", workflow)
 
 
     def test_twenty_original_meta_receipts_match_original_ledger_not_current_live(self):
