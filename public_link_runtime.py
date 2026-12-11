@@ -1054,6 +1054,8 @@ def target_count(route, now):
         due = sum((h, m) <= (clock.hour, clock.minute) for h, m in slots)
     # Adaptive or one-shot schedules cannot exceed the owner's five-video
     # Daily Laugh daily target.
+    if route == "tarladaki" and os.getenv("TARLADAKI_IG_ONCE") == "true":
+        return max(1, due)
     return min(5, due) if route == "daily_laugh" else due
 
 
@@ -1379,6 +1381,9 @@ def plan(audit=False):
     duplicate_fingerprints = {}
     rescue_only = os.getenv("IG_AUDITED_RESCUE_ONLY") == "true"
     video_recovery_only = os.getenv("VIDEO_RECOVERY_ONLY") == "true" and not audit
+    tarladaki_ig_once = os.getenv("TARLADAKI_IG_ONCE") == "true"
+    if tarladaki_ig_once and (scope != "tarladaki" or batch_limit != 1 or audit):
+        raise RuntimeError("One-shot Instagram plan received an invalid scope")
     for route, (source, page_name) in prioritized_route_items(day):
         if (route == "film_second"
                 and os.getenv("LEGACY_FILM_SECOND_ENABLED", "false").lower() != "true"):
@@ -1407,6 +1412,10 @@ def plan(audit=False):
             continue
         ig_enabled = not (route == "gonle" and route_paused("gonle_ig")) and not (route == "daily_laugh" and route_paused("daily_laugh_instagram"))
         platforms = ["facebook"] + (["instagram"] if page.get("instagram_id") and route != "film_second" and ig_enabled else [])
+        if tarladaki_ig_once:
+            platforms = [p for p in platforms if p == "instagram"]
+            if not platforms:
+                raise RuntimeError("One-shot Instagram identity is not linked")
         if video_recovery_only:
             platforms = ["instagram"] if "instagram" in platforms else []
             if not platforms:
@@ -1541,7 +1550,7 @@ def plan(audit=False):
         if os.getenv("CATCHUP_BATCH_DATE") != day and not ((film_ten_once or film_gap_once) and route == "film"):
             batch_limit = bounded_catchup_limit(
                 route, due, counts, clock,
-                enabled=os.getenv("AUTO_BACKFILL_ENABLED", "false").lower() == "true")
+                enabled=not tarladaki_ig_once and os.getenv("AUTO_BACKFILL_ENABLED", "false").lower() == "true")
         if due == 0:
             report.append("NOT DUE: publication hours have not started for this route's local day.")
             continue
@@ -1761,6 +1770,8 @@ def plan(audit=False):
                     continue
                 key = f"{route}:{p}:{item['id']}"
                 existing = state["entries"].get(key, {})
+                if tarladaki_ig_once and existing:
+                    continue  # Never retry an old source or ambiguous container in the one-shot.
                 cap_hash = caption_key(captions[p])
                 if (existing.get("route") == route
                         and existing.get("platform") == p
@@ -2072,7 +2083,7 @@ def plan(audit=False):
                     report.append("HELD: existing container requires isolated Instagram recovery.")
                     continue
                 selected["resume_container_id"] = ig_entry["container_resume"]["container_id"]
-            if "instagram" in pending:
+            if "instagram" in pending and not tarladaki_ig_once:
                 _, selected_tags = enhance_instagram_caption(captions["instagram"], route, Path(item["name"]).stem)
                 if selected_tags:
                     selected["instagram_user_tags"] = selected_tags
@@ -2354,6 +2365,14 @@ def publish():
     scope = account_scope()
     state = json.loads(STATE.read_text())
     plans = json.loads(PLAN.read_text())
+    if os.getenv("TARLADAKI_IG_ONCE") == "true":
+        from publisher_one_shot_gate import tarladaki_ig_window
+        if not tarladaki_ig_window() or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
+            raise RuntimeError("One-shot Instagram authorization expired")
+        if (scope != "tarladaki" or not isinstance(plans, list) or len(plans) != 1
+                or not isinstance(plans[0], dict) or plans[0].get("route") != "tarladaki"
+                or plans[0].get("platforms") != ["instagram"] or plans[0].get("resume_container_id")):
+            raise RuntimeError("One-shot requires exactly one fresh Tarladaki Instagram plan")
     if scope and (not isinstance(plans, list) or any(
             not isinstance(item, dict) or item.get("route") != scope
             for item in plans)):

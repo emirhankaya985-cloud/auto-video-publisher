@@ -192,7 +192,27 @@ def is_ig_rescue_push(event, ref, subject, added_paths):
             and IG_RESCUE_MARKER in added_paths)
 
 
-def determine_mode(event, ref, subject="", added_paths=(), requested_mode="audit"):
+TARLADAKI_IG_MARKER = "docs/owner-authorized-tarladaki-ig-once-2026-12-12.md"
+TARLADAKI_IG_SUBJECT = "ops: one tarladaki instagram post 2026-12-12"
+TARLADAKI_IG_EARLIEST = datetime(2026, 12, 11, 21, 24, 4, tzinfo=timezone.utc)
+TARLADAKI_IG_EXPIRY = datetime(2026, 12, 11, 22, 9, 4, tzinfo=timezone.utc)
+
+
+def tarladaki_ig_window(now=None):
+    now = now or datetime.now(timezone.utc)
+    return TARLADAKI_IG_EARLIEST <= now < TARLADAKI_IG_EXPIRY
+
+
+def tarladaki_ig_authorized(event, ref, subject, added_paths, *, now=None, attempt=None):
+    return (event == "push" and ref == "refs/heads/main"
+            and subject == TARLADAKI_IG_SUBJECT and TARLADAKI_IG_MARKER in added_paths
+            and str(attempt if attempt is not None else os.getenv("GITHUB_RUN_ATTEMPT", "")) == "1"
+            and tarladaki_ig_window(now))
+
+
+def determine_mode(event, ref, subject="", added_paths=(), requested_mode="audit", *, now=None):
+    if tarladaki_ig_authorized(event, ref, subject, added_paths, now=now):
+        return "publish"
     if event == "schedule":
         return "publish"
     if event == "workflow_dispatch":
@@ -232,9 +252,10 @@ def main():
         modified = _git("diff", "--name-only", "--diff-filter=M", "HEAD^", "HEAD").splitlines()
         if OWNER_CATCHUP_MARKER in modified:
             added += (OWNER_CATCHUP_MARKER,)
+    now = datetime.now(timezone.utc)
     mode = determine_mode(
         event, os.getenv("GITHUB_REF", ""), subject, added,
-        os.getenv("REQUESTED_MODE", "audit"))
+        os.getenv("REQUESTED_MODE", "audit"), now=now)
     output = os.getenv("GITHUB_OUTPUT")
     if not output:
         raise RuntimeError("GitHub gate output path missing")
@@ -242,6 +263,8 @@ def main():
               or is_v4_recovery_push(event, os.getenv("GITHUB_REF", ""), subject, added))
     with Path(output).open("a", encoding="utf-8") as stream:
         stream.write(f"mode={mode}\npublish_allowed={'true' if mode == 'publish' else 'false'}\n")
+        once = tarladaki_ig_authorized(event, os.getenv("GITHUB_REF", ""), subject, added, now=now)
+        stream.write(f"tarladaki_ig_once={'true' if once else 'false'}\n")
         stream.write(f"recovery_only={'true' if rescue else 'false'}\n")
         stream.write("film_ten_parts_once="
                      + ("true" if is_any_film_ten_once(event, os.getenv("GITHUB_REF", ""),
