@@ -7,6 +7,7 @@ on:
     paths:
       - 'docs/publisher-safe-audit-2026-10-25.md'
       - 'docs/owner-authorized-meta-repair-2026-11-20.md'
+      - 'docs/owner-authorized-tarladaki-ig-once-2026-12-12.md'
       - 'docs/publisher-one-shot-v2-2026-10-25.md'
       - 'docs/ig-v3-rescue-once-2026-10-26.md'
       - 'docs/ig-v4-compact-publish-once-2026-10-26.md'
@@ -47,7 +48,7 @@ on:
         type: choice
         required: true
         default: standard
-        options: [standard, x_two]
+        options: [standard, x_two, retry_gonle, retry_daily_laugh]
 
 permissions:
   contents: read
@@ -57,7 +58,7 @@ jobs:
   meta:
     # ToonZone is frozen by owner request; even a stale manual dispatch is skipped.
     if: >-
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || vars.LINK_AUTOMATION_ENABLED == 'true') && !(github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone')
+      ((github.event_name == 'workflow_dispatch' && !startsWith(inputs.account_scope, 'retry_')) || github.event_name == 'push' || vars.LINK_AUTOMATION_ENABLED == 'true') && !(github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone')
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +67,9 @@ jobs:
         # Scheduled ticks instantiate ONLY route workers for that cron.
         account_scope: >-
           ${{ fromJSON(
+            github.event_name == 'push' && github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' && '["tarladaki"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_gonle' && '["gonle"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_daily_laugh' && '["daily_laugh"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-meta-repair-2026-11-20' && '["tarladaki","penguen","gonle","daily_laugh","film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-film-bickin8-2026-11-10' && '["film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-en-buyuk-saban-10parts-2026-11-10' && '["film"]' ||
@@ -112,7 +116,7 @@ jobs:
       SUBTITLE_MODEL_DIR: ${{ github.workspace }}/speech-model
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
-      AUTO_BACKFILL_ENABLED: ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && (github.event_name != 'schedule' || (github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
+      AUTO_BACKFILL_ENABLED: ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -231,6 +235,7 @@ jobs:
         id: plan
         env:
           MODE: ${{ steps.release_gate.outputs.mode }}
+          TARLADAKI_IG_ONCE: ${{ steps.release_gate.outputs.tarladaki_ig_once }}
           IG_AUDITED_RESCUE_ONLY: ${{ steps.release_gate.outputs.recovery_only }}
           VIDEO_RECOVERY_ONLY: ${{ github.event_name == 'schedule' && github.event.schedule == '*/15 * * * *' && 'true' || 'false' }}
           FILM_TEN_PARTS_ONCE: ${{ steps.release_gate.outputs.film_ten_parts_once }}
@@ -273,6 +278,8 @@ jobs:
       - name: Publish explicitly planned Meta videos
         id: publish
         if: success() && steps.release_gate.outputs.publish_allowed == 'true'
+        env:
+          TARLADAKI_IG_ONCE: ${{ steps.release_gate.outputs.tarladaki_ig_once }}
         run: python public_link_runtime.py publish
       - name: Publish planned YouTube videos with archived intent
         id: youtube_publish
@@ -446,7 +453,8 @@ jobs:
     if: >-
       always() && needs.meta.result != 'cancelled' &&
       (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) &&
-      (github.event_name != 'workflow_dispatch' || inputs.mode == 'publish') &&
+      (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && !startsWith(inputs.account_scope, 'retry_'))) &&
+      !(github.event_name == 'push' && github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12') &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
     needs: [meta]
     runs-on: ubuntu-24.04
