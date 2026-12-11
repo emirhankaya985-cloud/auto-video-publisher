@@ -80,7 +80,8 @@ class ThreadsOwnerCatchupContract(unittest.TestCase):
         self.assertIn("- 'docs/threads-owner-catchup-2026-11-07-v2.md'", workflow)
         self.assertIn("github.run_attempt == 1", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
-        self.assertIn("github.event.workflow_run.event == 'schedule'", workflow)
+        self.assertNotIn("\n  workflow_run:", workflow)
+        self.assertIn("\n  workflow_dispatch:", workflow)
         self.assertIn("fetch-depth: 2", workflow)
         self.assertLess(workflow.index("run: python threads_owner_release_gate.py"),
                         workflow.index("run: python threads_live_publish.py prepare"))

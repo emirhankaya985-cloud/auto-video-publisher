@@ -1,10 +1,7 @@
 name: Publish owned Instagram videos on Threads
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ['Public link Meta automation']
-    types: [completed]
-    branches: [main]
+  # Threads was cancelled by the owner; Meta cron must not wake this lane.
   push:
     branches: [main]
     paths:
@@ -42,10 +39,7 @@ jobs:
     if: >-
       github.repository == 'emirhankaya985-cloud/auto-video-publisher' &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      github.run_attempt == 1 && vars.THREADS_PUBLICATION_ENABLED != 'false' &&
-      (github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.event == 'schedule'))
+      github.run_attempt == 1 && vars.THREADS_PUBLICATION_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 24
     env:
