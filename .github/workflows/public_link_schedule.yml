@@ -196,8 +196,17 @@ jobs:
             # A slow Azure mirror must not consume every pre-publication slot.
             echo 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
             echo 'https://security.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
-            timeout --signal=TERM --kill-after=10s 150s sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 update -qq
-            timeout --signal=TERM --kill-after=10s 180s sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends ffmpeg
+            # A mirror can rotate its package index while APT fetches it.
+            # Only retry fresh index retrieval; this step never uploads video.
+            refresh_ffmpeg_index() {
+              timeout --signal=TERM --kill-after=10s 105s sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 update -qq
+            }
+            if ! refresh_ffmpeg_index; then
+              echo "::warning::Media package index fetch failed; rechecking once in 20 seconds."
+              sleep 20
+              refresh_ffmpeg_index
+            fi
+            timeout --signal=TERM --kill-after=10s 150s sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends ffmpeg
           fi
           command -v ffmpeg && command -v ffprobe
       - name: Verify one-shot commit authorization without any Meta writes
