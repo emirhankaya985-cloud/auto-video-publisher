@@ -46,6 +46,19 @@ class IsolatedAccountTests(unittest.TestCase):
                 self.assertIs(main(), False)
                 self.assertEqual(combined.read_text(encoding="utf-8"), previous_content)
 
+    def test_noon_backup_only_targets_tarladaki_and_keeps_other_channels_quiet(self):
+        workflow = (Path(__file__).parent / ".github/workflows/public_link_schedule.yml").read_text()
+        self.assertIn("- cron: '43 9 * * *'", workflow)
+        self.assertIn("""github.event.schedule == '43 9 * * *' && '["tarladaki"]'""", workflow)
+        for line in workflow.splitlines():
+            if "AUTO_BACKFILL_ENABLED:" in line:
+                self.assertIn("github.event.schedule != '43 9 * * *'", line)
+        buffer_job = workflow.split("\n  buffer-x:", 1)[1].split("    needs:", 1)[0]
+        self.assertIn("github.event.schedule != '43 9 * * *'", buffer_job)
+        self.assertEqual(workflow.count("env.QUIET_NOON_BACKUP != 'true'"), 2)
+        self.assertIn('10#$turkey_time < 1243 || 10#$turkey_time >= 1320', workflow)
+        self.assertIn("'mode=audit' 'publish_allowed=false'", workflow)
+
     def test_invalid_scope_fails_closed(self):
         with patch.dict("os.environ", {"PUBLISH_ACCOUNT_SCOPE": "unknown"}):
             with self.assertRaises(RuntimeError):
