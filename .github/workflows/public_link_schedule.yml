@@ -272,10 +272,9 @@ jobs:
             fi
           fi
           if [[ "$EXTERNAL_SLOT_REQUEST" == "true" ]]; then
-            python -m meta_external_slot_guard gate
-          else
-            python publisher_one_shot_gate.py
+            exec python -m meta_external_slot_guard gate
           fi
+          python publisher_one_shot_gate.py
       - name: Verify state, account and caption safety without API writes
         id: verify
         env:
