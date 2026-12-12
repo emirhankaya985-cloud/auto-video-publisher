@@ -42,7 +42,7 @@ test('two concurrent deliveries dispatch once with only the exact normal route',
   const fetcher=async(_url, options)=>{
     if(options.method==='POST') {
       posts++;
-      assert.deepEqual(JSON.parse(options.body),{ref:'main',inputs:{mode:'publish',account_scope:'tarladaki'}});
+      assert.deepEqual(JSON.parse(options.body),{ref:'main',inputs:{mode:'external_slot',account_scope:'tarladaki',external_slot_epoch:String(slot.from/1000)}});
       return new Response(null,{status:204});
     }
     return json({total_count:0,workflow_runs:[]});
@@ -72,4 +72,10 @@ test('dry-run, disabled, missing auth, late delivery and forged route cannot POS
   assert.equal((await dispatchOnce(slot,env,db,fetcher,slot.time+120001)).reason,'stale_or_invalid_tick');
   assert.equal((await dispatchOnce({...slot,route:'toonzone'},env,db,fetcher,slot.time)).reason,'stale_or_invalid_tick');
   await assert.rejects(dispatchOnce(slot,{FALLBACK_MODE:'enabled'},db,fetcher,slot.time));
+});
+
+test('Film cannot dispatch without verified normal versus recovery-only provenance', async () => {
+  const film=slotsAt(at('2026-12-12T13:27:00Z')).find(s=>s.route==='film');
+  const get=async (_url, opts)=>{assert.notEqual(opts.method,'POST');return json({total_count:0,workflow_runs:[]});};
+  assert.equal((await dispatchOnce(film,env,storage(),get,film.time)).reason,'film_recovery_proof_unavailable');
 });
