@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from meta_bounded_retry import PATH, REPO
 from normal_noon_fallback import (EXPIRES, LOOKBACK, MARKER, OPENS, SUBJECT,
-                                 authorized, no_competing_attempt)
+                                 authorized, no_competing_attempt, valid_fresh_plan)
 
 
 def row(run_id, *, event="schedule", status="completed", repo=REPO):
@@ -49,3 +49,14 @@ class ExactNoonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             no_competing_attempt(Fake([own], [], partial=True), 1, now)
         self.assertFalse(no_competing_attempt(Fake([own], []), 1, EXPIRES))
+
+    def test_never_resumes_or_reclaims_an_old_provider_attempt(self):
+        plan = {"route": "tarladaki", "id": "source", "platforms": ["instagram"]}
+        entry = {"status": "intent", "run_id": "1", "prepublish_retry_count": 0}
+        state = {"entries": {"tarladaki:instagram:source": entry}}
+        self.assertTrue(valid_fresh_plan([plan], state, 1))
+        self.assertFalse(valid_fresh_plan([plan, plan], state, 1))
+        self.assertFalse(valid_fresh_plan([plan | {"resume_container_id": "123"}], state, 1))
+        self.assertFalse(valid_fresh_plan([plan], state, 2))
+        entry["prepublish_retry_count"] = 1
+        self.assertFalse(valid_fresh_plan([plan], state, 1))
