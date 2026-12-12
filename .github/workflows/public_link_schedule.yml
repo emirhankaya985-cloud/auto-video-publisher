@@ -186,7 +186,7 @@ jobs:
         # Provider mirror stalled for five minutes in Penguen run 42799236394.
         # Bound each apt operation explicitly so failures are diagnosed instead
         # of consuming the complete account slot; no publish on failure.
-        timeout-minutes: 8
+        timeout-minutes: 11
         run: |
           # The ToonZone original-PNG and first-frame gates require Pillow.
           pip install gdown==6.4.2 pillow==13.0.0
@@ -229,7 +229,8 @@ jobs:
               sleep 20
               refresh_ffmpeg_index
             fi
-            timeout --signal=TERM --kill-after=10s 150s sudo apt-get "${apt_config[@]}" install -y --no-install-recommends ffmpeg
+            # A fresh runner can require 60+ MB of signed FFmpeg packages.
+            timeout --signal=TERM --kill-after=10s 360s sudo apt-get "${apt_config[@]}" install -y --no-install-recommends ffmpeg
           fi
           media_runtime_ready
       - name: Verify one-shot commit authorization without any Meta writes
