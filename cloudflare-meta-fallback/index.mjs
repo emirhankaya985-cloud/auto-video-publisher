@@ -26,16 +26,38 @@ export function slotsAt(time) {
   });
 }
 
+// Only GETs may be retried; a POST can have reached GitHub even on timeout.
 async function github(path, env, fetcher, options = {}) {
   if (!env.GITHUB_TOKEN) throw new Error('credential_missing');
-  const response = await fetcher(BASE + path, {
-    ...options, redirect:'error', signal:AbortSignal.timeout(15000),
-    headers:{Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28',
-      'User-Agent':'avp-durable-fallback', Authorization:'Bearer ' + env.GITHUB_TOKEN,
-      ...(options.headers || {})},
-  });
-  if (!response.ok) throw new Error('github_http_' + response.status);
-  return response;
+  const read = !options.method || options.method === 'GET';
+  for (let attempt = 0; attempt < (read ? 2 : 1); attempt++) {
+    let response;
+    try {
+      response = await fetcher(BASE + path, {
+        ...options, redirect:'error', signal:AbortSignal.timeout(read ? 20000 : 15000),
+        headers:{Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28',
+          'User-Agent':'avp-durable-fallback', Authorization:'Bearer ' + env.GITHUB_TOKEN,
+          ...(options.headers || {})},
+      });
+    } catch (error) {
+      const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      if (read && attempt === 0) continue;
+      throw new Error(timeout ? 'github_timeout' : 'github_transport_error');
+    }
+    if (response.ok) return response;
+    if (read && attempt === 0 && response.status >= 500 && response.status <= 599) continue;
+    throw new Error('github_http_' + response.status);
+  }
+  throw new Error('github_transport_error');
+}
+
+export function safeReadReason(error) {
+  const code = error?.message;
+  if (typeof code === 'string' && (/^github_http_[45][0-9]{2}$/.test(code) ||
+    ['credential_missing','github_timeout','github_transport_error','history_incomplete',
+     'run_identity_unknown','run_status_unknown','job_history_empty','job_route_unknown',
+     'publisher_scope_unknown'].includes(code))) return code;
+  return 'unclassified_read_error';
 }
 
 function complete(payload, key) {
@@ -102,7 +124,7 @@ export class MetaFallbackSlot {
   async fetch(request) {
     try {
       return Response.json(await dispatchOnce(await request.json(), this.env, this.state.storage));
-    } catch { return Response.json({state:'hold', reason:'github_read_unverified'}); }
+    } catch (error) { return Response.json({state:'hold', reason:'github_read_unverified', detail:safeReadReason(error)}); }
   }
 }
 
