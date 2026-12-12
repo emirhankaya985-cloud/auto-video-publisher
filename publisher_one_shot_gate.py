@@ -256,6 +256,19 @@ def main():
     mode = determine_mode(
         event, os.getenv("GITHUB_REF", ""), subject, added,
         os.getenv("REQUESTED_MODE", "audit"), now=now)
+    if event == "push":
+        from normal_noon_fallback import SUBJECT as NOON_SUBJECT
+        if subject == NOON_SUBJECT:
+            from normal_noon_fallback import authorized, can_publish_from_environment
+            normal_noon = (
+                os.getenv("PUBLISH_ACCOUNT_SCOPE") == "tarladaki"
+                and authorized(event, os.getenv("GITHUB_REF", ""), subject, added,
+                               now=now, attempt=os.getenv("GITHUB_RUN_ATTEMPT", ""),
+                               enabled=os.getenv("LINK_AUTOMATION_ENABLED") == "true",
+                               route_enabled=os.getenv("ENABLE_TP_NORMAL_ROUTES") == "true")
+                and can_publish_from_environment(now)
+            )
+            mode = "publish" if normal_noon else "audit"
     output = os.getenv("GITHUB_OUTPUT")
     if not output:
         raise RuntimeError("GitHub gate output path missing")
