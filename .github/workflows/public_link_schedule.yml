@@ -102,7 +102,10 @@ jobs:
     env:
       PUBLISH_ACCOUNT_SCOPE: ${{ matrix.account_scope }}
       GH_TOKEN: ${{ github.token }}
-      QUIET_NOON_BACKUP: ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * * *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
+      QUIET_NOON_BACKUP: >-
+        ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * * *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
+      EXACT_NOON_FALLBACK: >-
+        ${{ github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12' && 'true' || 'false' }}
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
       DASHBOARD_DATABASE_URL: ${{ secrets.DASHBOARD_DATABASE_URL }}
       IG_SOURCE_PUBLISHING_ENABLED: ${{ vars.IG_SOURCE_PUBLISHING_ENABLED }}
@@ -121,7 +124,8 @@ jobs:
       SUBTITLE_MODEL_DIR: ${{ github.workspace }}/speech-model
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
-      AUTO_BACKFILL_ENABLED: ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
+      AUTO_BACKFILL_ENABLED: >-
+        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -314,6 +318,9 @@ jobs:
         run: |
           python -m pip install 'faster-whisper==1.2.1' 'huggingface-hub==0.34.4' 'av==15.1.0'
           python install_subtitle_model.py
+      - name: Verify a fresh one-source plan before reserving noon recovery
+        if: success() && env.EXACT_NOON_FALLBACK == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
+        run: python -m normal_noon_fallback
       - name: Persist intent before any Meta upload
         id: intent_archive
         if: success() && steps.release_gate.outputs.publish_allowed == 'true'
@@ -325,6 +332,9 @@ jobs:
             link-runtime/plan.json
           if-no-files-found: error
           retention-days: 90
+      - name: Recheck noon window and competing runs at the upload boundary
+        if: success() && env.EXACT_NOON_FALLBACK == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
+        run: python -m normal_noon_fallback
       - name: Publish explicitly planned Meta videos
         id: publish
         if: success() && steps.release_gate.outputs.publish_allowed == 'true'
