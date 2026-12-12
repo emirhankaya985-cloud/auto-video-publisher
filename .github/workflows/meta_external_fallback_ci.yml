@@ -5,12 +5,16 @@ on:
       - 'cloudflare-meta-fallback/**'
       - '.github/workflows/public_link_schedule.yml'
       - '.github/workflows/meta_external_fallback_ci.yml'
+      - 'meta_external_slot_guard.py'
+      - 'test_meta_external_slot_guard.py'
   push:
     branches: [main]
     paths:
       - 'cloudflare-meta-fallback/**'
       - '.github/workflows/public_link_schedule.yml'
       - '.github/workflows/meta_external_fallback_ci.yml'
+      - 'meta_external_slot_guard.py'
+      - 'test_meta_external_slot_guard.py'
 permissions:
   contents: read
 jobs:
@@ -22,3 +26,4 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test cloudflare-meta-fallback/index.test.mjs
+      - run: python3 -m unittest -v test_meta_external_slot_guard.py
