@@ -840,3 +840,77 @@ class ArchivedLastGoodMetricsTests(unittest.TestCase):
         self.assertEqual(result, "scheduled_retry_suppressed")
         send.assert_not_called()
 
+
+class IndependentScheduledDeliveryTests(unittest.TestCase):
+    def report(self):
+        from views_comparison import ViewReport
+        return ViewReport("stored", {
+            "meta_collection": {"status": "complete"}, "archive_saved": True,
+            "day": "2026-12-12", "accounts": [],
+            "engagement_health": {"status": "unknown", "accounts": []},
+        })
+
+    def test_ntfy_outage_still_delivers_telegram_and_preserves_redacted_receipts(self):
+        from stats_reporter import notify_report_if_usable, report_delivery_health
+        report = self.report()
+        with (patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch("stats_reporter.should_send", return_value=True),
+              patch("stats_reporter.send_ntfy", side_effect=RuntimeError("PRIVATE_TOPIC_URL")) as ntfy,
+              patch("stats_reporter.telegram_configured", return_value=True),
+              patch("stats_reporter.send_telegram", return_value={"server_ack": True}) as telegram,
+              patch("stats_reporter.mark_result") as mark):
+            self.assertEqual(notify_report_if_usable(report), "notification_transport_failed")
+        ntfy.assert_called_once()
+        telegram.assert_called_once()
+        self.assertEqual(report_delivery_health(report.comparison), "complete")
+        self.assertEqual(report.comparison["notification_delivery"], {
+            "phone_delivery_verified": False,
+            "ntfy": {"status": "failed", "error_type": "RuntimeError"},
+            "telegram": {"status": "server_ack"},
+        })
+        self.assertNotIn("PRIVATE_TOPIC_URL", str(report.comparison))
+        mark.assert_any_call("daily-stats-report|2026-12-12", False, "RuntimeError")
+        mark.assert_any_call("daily-stats-engagement-health-telegram|2026-12-12", True, None)
+
+    def test_prior_ntfy_ack_does_not_suppress_outstanding_telegram(self):
+        from stats_reporter import notify_report_if_usable
+        report = self.report()
+        with (patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch("stats_reporter.should_send", side_effect=[False, True]),
+              patch("stats_reporter.send_ntfy") as ntfy,
+              patch("stats_reporter.telegram_configured", return_value=True),
+              patch("stats_reporter.send_telegram", return_value={"server_ack": True}) as telegram,
+              patch("stats_reporter.mark_result")):
+            self.assertEqual(notify_report_if_usable(report), "notification_checked")
+        ntfy.assert_not_called()
+        telegram.assert_called_once()
+
+    def test_missing_ack_is_not_success_and_no_transport_is_retried(self):
+        from stats_reporter import notify_report_if_usable
+        report = self.report()
+        with (patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch("stats_reporter.should_send", return_value=True),
+              patch("stats_reporter.send_ntfy", return_value={"server_ack": False}) as ntfy,
+              patch("stats_reporter.telegram_configured", return_value=True),
+              patch("stats_reporter.send_telegram", return_value={"server_ack": False}) as telegram,
+              patch("stats_reporter.mark_result")):
+            self.assertEqual(notify_report_if_usable(report), "notification_transport_failed")
+        ntfy.assert_called_once()
+        telegram.assert_called_once()
+        self.assertEqual(report.comparison["notification_delivery"]["ntfy"]["status"], "ack_missing")
+        self.assertEqual(report.comparison["notification_delivery"]["telegram"]["status"], "ack_missing")
+
+    def test_telegram_dedupe_storage_failure_preserves_actual_server_ack(self):
+        from stats_reporter import notify_report_if_usable
+        report = self.report()
+        with (patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch("stats_reporter.should_send", return_value=True),
+              patch("stats_reporter.send_ntfy", return_value={"server_ack": True}),
+              patch("stats_reporter.telegram_configured", return_value=True),
+              patch("stats_reporter.send_telegram", return_value={"server_ack": True}),
+              patch("stats_reporter.mark_result", side_effect=[None, OSError("PRIVATE_DATABASE")])):
+            self.assertEqual(notify_report_if_usable(report), "notification_checked")
+        self.assertEqual(report.comparison["notification_delivery"]["telegram"], {
+            "status": "server_ack", "dedupe_persisted": False,
+        })
+
