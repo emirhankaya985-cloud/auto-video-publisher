@@ -1,6 +1,6 @@
 """Read-only all-account ID/Drive correlation regression tests."""
 import unittest
-from all_accounts_id_drive_audit import analyze
+from all_accounts_id_drive_audit import analyze, split_read_failures
 
 
 class IdDriveAuditTests(unittest.TestCase):
@@ -61,6 +61,17 @@ class IdDriveAuditTests(unittest.TestCase):
                        if r["route"] == "film" and r["platform"] == "instagram")
         self.assertEqual(film_ig["historical_id_collisions"], 1)
         self.assertEqual(film_ig["historical_ids_seen_live"], 0)
+
+    def test_archived_failures_are_visible_but_do_not_mask_active_failure(self):
+        old = {"route": "toonzone", "platform": "instagram", "failure_class": "ValueError"}
+        archived_folder = {"source": "toonzone", "failure_class": "TimeoutError"}
+        shared_live_folder = {"source": "film", "failure_class": "TimeoutError"}
+        active_page = {"route": "daily_laugh", "platform": "instagram", "failure_class": "ValueError"}
+        unknown = {"source": "unexpected", "failure_class": "ValueError"}
+        active, advisories = split_read_failures(
+            [old, archived_folder, shared_live_folder, active_page, unknown])
+        self.assertEqual(advisories, [old, archived_folder])
+        self.assertEqual(active, [shared_live_folder, active_page, unknown])
 
 
 if __name__ == "__main__":

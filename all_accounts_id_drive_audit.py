@@ -23,6 +23,24 @@ ROUTES = {
 }
 
 
+# Preserve archived evidence but judge readiness only on owner-active routes.
+# A shared folder failure is still critical if any active route uses it.
+PAUSED_ROUTES = frozenset({"toonzone", "film_second"})
+ACTIVE_FOLDERS = frozenset(folder for route, (folder, _, _) in ROUTES.items()
+                           if route not in PAUSED_ROUTES)
+ARCHIVED_ONLY_FOLDERS = frozenset(folder for folder, _, _ in ROUTES.values()) - ACTIVE_FOLDERS
+
+
+def split_read_failures(failures):
+    active, archived = [], []
+    for item in failures:
+        if item.get("route") in PAUSED_ROUTES or item.get("source") in ARCHIVED_ONLY_FOLDERS:
+            archived.append(item)
+        else:
+            active.append(item)
+    return active, archived
+
+
 def analyze(state, catalogs, feeds):
     """Compare exact source ID, route, platform and remote video ID.
 
@@ -167,12 +185,17 @@ def main():
     report = analyze(state, catalogs, feeds)
     report["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
     report["source_run_id"] = os.getenv("GITHUB_RUN_ID", "")
+    active, archived = split_read_failures(failures)
     report["read_failures"] = failures
+    report["active_read_failures"] = active
+    report["archived_advisories"] = archived
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                    encoding="utf-8")
     print(json.dumps({
         "mode": "read_only", "account_platforms": len(report["accounts"]),
         "source_files": len(report["videos"]), "read_failures": len(failures),
+        "active_read_failures": len(active), "archived_advisories": len(archived),
+        "publication_tested": False,
         "provider_write_requests": 0, "ledger_writes": 0,
         "account_summary": [{k: row[k] for k in
                              ("route", "platform", "unique_historical_post_ids",
@@ -180,7 +203,7 @@ def main():
                               "drive_files_with_no_route_receipt")}
                             for row in report["accounts"]]},
         ensure_ascii=False))
-    return 0 if not failures else 2
+    return 0 if not active else 2
 
 
 if __name__ == "__main__":

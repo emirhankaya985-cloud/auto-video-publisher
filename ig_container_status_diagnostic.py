@@ -92,6 +92,29 @@ def inspect_named(pages, key, get=None):
     return inspect(pages, key, get=get, binding=(str(page["page_id"]), str(page["instagram_id"]), cid))
 
 
+# These exact ToonZone diagnostic keys remain historical. Their credentials
+# must not be re-enabled or counted toward active publishing readiness.
+ARCHIVED_CHECKS = frozenset({
+    "toonzone_part3", "toonzone_s01e07_part3_oct30", "toonzone_s01e09_part1_nov11",
+})
+
+
+def summarize_read_health(checks):
+    expected = (set(PINNED) | set(NAMED_PINNED)) - ARCHIVED_CHECKS
+    active = [row for row in checks if row.get("route") not in ARCHIVED_CHECKS]
+    archived = [row for row in checks if row.get("route") in ARCHIVED_CHECKS]
+    active_ok = (len(active) == len(expected)
+                 and {row.get("route") for row in active} == expected
+                 and all(row.get("status") in STATES for row in active))
+    return {
+        "active_evidence_complete": active_ok,
+        "active_checks": len(active),
+        "archived_checks": len(archived),
+        "archived_advisories": sum(row.get("status") not in STATES for row in archived),
+        "publication_tested": False,
+    }
+
+
 def main():
     from meta_auth_loader import load_meta_auth
     try:
@@ -105,10 +128,11 @@ def main():
     except Exception:
         result = {"checks": [], "post_requests": 0, "published": False,
                   "reason": "credential_or_read_failure"}
+    result.update(summarize_read_health(result["checks"]))
     message = json.dumps(result, ensure_ascii=False, indent=2)
     print(message)
     Path("ig-container-readonly-result.json").write_text(message, encoding="utf-8")
-    return 0 if result["checks"] and all(row["status"] in STATES for row in result["checks"]) else 1
+    return 0 if result["active_evidence_complete"] else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())
