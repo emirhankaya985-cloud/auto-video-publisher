@@ -801,6 +801,34 @@ class ArchivedLastGoodMetricsTests(unittest.TestCase):
         self.assertLessEqual(len(ntfy.call_args.args[1].encode("utf-8")), 4096)
         self.assertIn("ETKİLEŞİM SAĞLIK DENETİMİ", telegram.call_args.args[1])
 
+    def test_oversized_optional_source_detail_preserves_one_health_notification(self):
+        from stats_reporter import notify_report_if_usable
+        from views_comparison import ViewReport
+        required = "health summary\n" + "é" * 1850
+        report = ViewReport("x" * 6000, {
+            "meta_collection": {"status": "partial"}, "archive_saved": True,
+            "day": "2026-12-12", "engagement_health": {"accounts": []},
+            "instagram_source_report": {"status": "active"},
+            "accounts": [{"platforms": [{"platform": "Instagram", "total": 4}]}],
+        })
+        def bounded_ntfy(_title, body, **_kwargs):
+            self.assertLessEqual(len(body.encode("utf-8")), 4096)
+            self.assertTrue(body.startswith(required))
+            self.assertIn("GitHub Actions raporu", body)
+            return {"server_ack": True}
+
+        with (patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1"}),
+              patch("stats_reporter.should_send", return_value=True),
+              patch("stats_reporter.compact_phone_report", side_effect=ValueError("wrong formatter")) as compact,
+              patch("stats_reporter.format_engagement_health_digest", return_value=required),
+              patch("instagram_source_report.format_daily_source_report", return_value="ğ" * 4000),
+              patch("stats_reporter.send_ntfy", side_effect=bounded_ntfy) as send,
+              patch("stats_reporter.telegram_configured", return_value=False),
+              patch("stats_reporter.mark_result")):
+            self.assertEqual(notify_report_if_usable(report), "notification_checked")
+        compact.assert_not_called()
+        send.assert_called_once()
+
     def test_scheduled_rerun_does_not_send_a_second_digest(self):
         from stats_reporter import notify_report_if_usable
         from views_comparison import ViewReport
