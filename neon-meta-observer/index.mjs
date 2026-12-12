@@ -72,4 +72,3 @@ export function createHandler({now=Date.now,fetcher=fetch,logger=console}={}) {
  };
 }
 export default {fetch:createHandler()};
-
