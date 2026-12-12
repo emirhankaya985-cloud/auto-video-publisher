@@ -240,7 +240,18 @@ jobs:
         id: release_gate
         env:
           REQUESTED_MODE: ${{ inputs.mode || 'audit' }}
-        run: python publisher_one_shot_gate.py
+        run: |
+          # Only the first backup attempt during the original noon window may publish.
+          # A delayed schedule or a manual re-run remains read-only.
+          if [[ "$QUIET_NOON_BACKUP" == "true" ]]; then
+            turkey_time="$(TZ=Europe/Istanbul date +%H%M)"
+            if [[ "${GITHUB_RUN_ATTEMPT:-0}" != "1" ]] || (( 10#$turkey_time < 1243 || 10#$turkey_time >= 1320 )); then
+              printf '%s\n' 'mode=audit' 'publish_allowed=false' >> "$GITHUB_OUTPUT"
+              echo "Tarladaki noon backup outside original slot or repeated attempt; audit only."
+              exit 0
+            fi
+          fi
+          python publisher_one_shot_gate.py
       - name: Verify state, account and caption safety without API writes
         id: verify
         env:
