@@ -1839,6 +1839,21 @@ def plan(audit=False):
                             "EXISTING VERIFIED: exact Film post ID, remote "
                             "timestamp and caption match; no new upload.")
                         continue
+                    if quarantine_unordered_ig_source(route, p, item, existing, cap_hash):
+                        # Exact pre-publish rejection: preserve the ambiguous
+                        # source on both platforms, but inspect a new candidate.
+                        skip_unproven_candidate = True
+                        report.append("QUARANTINE: rejected IG source has ambiguous caption; preserve intent.")
+                        continue
+                    if (source == "humor" and
+                            facebook_can_continue_past_ig_rejection(route, p, existing)):
+                        # An ambiguous old IG caption must not globally block
+                        # independently deduped Facebook work. Keep IG stopped
+                        # and never publish this ambiguous source on either side.
+                        blocked_platforms.add("instagram")
+                        skip_unproven_candidate = True
+                        report.append("HELD Instagram ambiguous source; Facebook may continue independently.")
+                        continue
                     if (source == "gonle" or
                             (source in {"humor", "daily_laugh"}
                              and existing.get("status") not in {"intent", "uncertain", "held"})):
