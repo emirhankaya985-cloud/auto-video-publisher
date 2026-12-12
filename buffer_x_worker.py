@@ -69,10 +69,11 @@ def configured_channels() -> dict[str, str]:
 
 
 def channel_route_map(store: NeonBufferStore, client: BufferClient,
-                      configured: dict[str, str]) -> tuple[dict[str, dict[str, str]], list[dict[str, Any]]]:
+                      configured: dict[str, str], *, force_refresh: bool = False
+                      ) -> tuple[dict[str, dict[str, str]], list[dict[str, Any]]]:
     cached = store.active_channels(max_age_hours=12)
     by_name = {row["name"]: row for row in cached}
-    if configured and all(name in by_name and by_name[name]["id"] == channel_id
+    if not force_refresh and configured and all(name in by_name and by_name[name]["id"] == channel_id
                           for name, channel_id in configured.items()):
         discovered = [{**row, "organizationId": row["organization_id"],
                        "service": "twitter", "isDisconnected": False, "isLocked": False}
@@ -89,6 +90,8 @@ def channel_route_map(store: NeonBufferStore, client: BufferClient,
         if row and not row.get("isDisconnected") and not row.get("isLocked"):
             channel_map[key] = {"name": name, "id": row["id"],
                                 "organization_id": row["organizationId"]}
+    if force_refresh and (not configured or len(channel_map) != len(configured)):
+        raise BufferError("configured_channel_unavailable")
     return channel_map, discovered
 
 
@@ -182,7 +185,9 @@ def run(root: Path = Path(".")) -> dict[str, Any]:
         on_quota_threshold=lambda window, pct, reset: notify_quota(notifier, window, pct, reset))
     configured = configured_channels()
     try:
-        channels, discovered = channel_route_map(store, client, configured)
+        channels, discovered = channel_route_map(
+            store, client, configured,
+            force_refresh=os.getenv("BUFFER_X_FORCE_CONNECTION_CHECK", "false").lower() == "true")
     except BufferError as exc:
         if exc.code == "api_key_invalid":
             notifier.send_once("api-key-invalid", "connection_error", "Buffer API anahtarı geçersiz",
