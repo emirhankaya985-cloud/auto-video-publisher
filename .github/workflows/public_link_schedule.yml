@@ -44,7 +44,11 @@ on:
         type: choice
         required: true
         default: audit
-        options: [audit, publish]
+        options: [audit, publish, external_slot]
+      external_slot_epoch:
+        description: Normal UTC slot epoch; required only for isolated independent fallback
+        type: string
+        required: false
       account_scope:
         description: Run standard Meta accounts or only the two connected X source accounts
         type: choice
@@ -60,7 +64,7 @@ jobs:
   meta:
     # ToonZone is frozen by owner request; even a stale manual dispatch is skipped.
     if: >-
-      ((github.event_name == 'workflow_dispatch' && !startsWith(inputs.account_scope, 'retry_')) || github.event_name == 'push' || vars.LINK_AUTOMATION_ENABLED == 'true') && !(github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone')
+      ((github.event_name == 'workflow_dispatch' && inputs.mode != 'external_slot' && !startsWith(inputs.account_scope, 'retry_')) || github.event_name == 'push' || vars.LINK_AUTOMATION_ENABLED == 'true') && (inputs.mode != 'external_slot' || (github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.META_EXTERNAL_FALLBACK_ENABLED == 'true' && contains(fromJSON('["tarladaki","penguen","gonle","daily_laugh"]'), inputs.account_scope))) && !(github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone')
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +111,10 @@ jobs:
     env:
       PUBLISH_ACCOUNT_SCOPE: ${{ matrix.account_scope }}
       GH_TOKEN: ${{ github.token }}
+      EXTERNAL_SLOT_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'external_slot' && 'true' || 'false' }}
+      EXTERNAL_SLOT_EPOCH: ${{ inputs.external_slot_epoch }}
+      EXTERNAL_SLOT_ENABLED: ${{ vars.META_EXTERNAL_FALLBACK_ENABLED }}
+      EXTERNAL_MASTER_ENABLED: ${{ vars.LINK_AUTOMATION_ENABLED }}
       QUIET_NOON_BACKUP: >-
         ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * * *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
       EXACT_NOON_FALLBACK: >-
@@ -130,7 +138,7 @@ jobs:
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
       AUTO_BACKFILL_ENABLED: >-
-        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
+        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && inputs.mode != 'external_slot' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -263,6 +271,9 @@ jobs:
               exit 0
             fi
           fi
+          if [[ "$EXTERNAL_SLOT_REQUEST" == "true" ]]; then
+            exec python -m meta_external_slot_guard gate
+          fi
           python publisher_one_shot_gate.py
       - name: Verify state, account and caption safety without API writes
         id: verify
@@ -326,6 +337,9 @@ jobs:
       - name: Verify a fresh one-source plan before reserving noon recovery
         if: success() && env.EXACT_NOON_FALLBACK == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
         run: python -m normal_noon_fallback
+      - name: Verify isolated external slot and fresh plan before persisting intent
+        if: success() && env.EXTERNAL_SLOT_REQUEST == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
+        run: python -m meta_external_slot_guard verify
       - name: Persist intent before any Meta upload
         id: intent_archive
         if: success() && steps.release_gate.outputs.publish_allowed == 'true'
@@ -340,6 +354,9 @@ jobs:
       - name: Recheck noon window and competing runs at the upload boundary
         if: success() && env.EXACT_NOON_FALLBACK == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
         run: python -m normal_noon_fallback
+      - name: Recheck isolated external slot at the upload boundary
+        if: success() && env.EXTERNAL_SLOT_REQUEST == 'true' && steps.release_gate.outputs.publish_allowed == 'true'
+        run: python -m meta_external_slot_guard verify
       - name: Publish explicitly planned Meta videos
         id: publish
         if: success() && steps.release_gate.outputs.publish_allowed == 'true'
@@ -404,7 +421,7 @@ jobs:
         # A failed notification must never retry or reclassify a Meta publication.
         # A missing required delivery channel makes the WORKFLOW fail, never
         # reruns the successful Meta upload; later always() artifacts remain.
-        if: ${{ always() && env.QUIET_NOON_BACKUP != 'true' && steps.release_gate.outputs.publish_allowed == 'true' }}
+        if: ${{ always() && env.QUIET_NOON_BACKUP != 'true' && env.EXTERNAL_SLOT_REQUEST != 'true' && steps.release_gate.outputs.publish_allowed == 'true' }}
         id: notify_plan
         env:
           PUBLISH_ALERT_MODE: prepare
@@ -433,7 +450,7 @@ jobs:
         # Delivery failure is not a Meta publication failure. Keep the failed
         # step outcome for the incident artifact; do not change publish status.
         continue-on-error: true
-        if: ${{ always() && env.QUIET_NOON_BACKUP != 'true' && steps.release_gate.outputs.publish_allowed == 'true' && steps.notify_plan.outcome == 'success' && (steps.notify_plan.outputs.alert_archive_needed != 'true' || steps.notify_intent.outcome == 'success') }}
+        if: ${{ always() && env.QUIET_NOON_BACKUP != 'true' && env.EXTERNAL_SLOT_REQUEST != 'true' && steps.release_gate.outputs.publish_allowed == 'true' && steps.notify_plan.outcome == 'success' && (steps.notify_plan.outputs.alert_archive_needed != 'true' || steps.notify_intent.outcome == 'success') }}
         env:
           PUBLISH_ALERT_MODE: send
           ALERT_INTENT_ARCHIVED: ${{ steps.notify_intent.outcome == 'success' && 'true' || 'false' }}

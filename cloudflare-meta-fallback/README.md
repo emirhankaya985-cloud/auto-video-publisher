@@ -4,7 +4,7 @@ This replaces the undeployed Hello World Worker on the existing
 `auto-video-publisher-fallback` Cloudflare service. It runs independently of
 GitHub cron at :27 and :57 UTC and checks each regular account twenty minutes
 after that account's native :07/:37 tick. Daily Laugh follows America/New_York
-including daylight saving; the other five regular Meta targets follow Istanbul.
+including daylight saving; the other regular Meta targets follow Istanbul. Film is conservatively held in independent fallback pending conclusive recovery-only no-op provenance; its native workflow is unchanged.
 ToonZone and Film Second remain outside the fallback because they were paused.
 
 The Worker reads only this repository's publisher workflow history. A queued or
@@ -27,8 +27,12 @@ there is no blind POST retry. Public HTTP access is disabled.
 2. `npx wrangler deploy --config cloudflare-meta-fallback/wrangler.toml`
    creates the SQLite Durable Object binding and installs the independent cron
    with `FALLBACK_MODE=dry-run`. No dispatch occurs in that mode.
-3. Check a scheduled Worker log for a route decision and confirm GitHub reads
-   succeed. Then change `FALLBACK_MODE` to `enabled` and redeploy the same config.
+3. Check scheduled dry-run logs first. After reviewing exact Worker authorization,
+   set repository variable `META_EXTERNAL_FALLBACK_ENABLED=true` only if intended,
+   then enable the Worker. The publication workflow independently requires the
+   master stop switch to be true, verifies the requested UTC slot under the
+   same route lock, rejects competing attempts and enforces one fresh source.
+   No catch-up, other platforms, owner notifications, or existing upload resumes.
 4. Observe an actual cron log and, for a genuinely missing native tick, the
    normal exact-route GitHub run plus provider post ID receipt. A dry-run log or
    HTTP 204 dispatch acceptance is not proof of a published video.
