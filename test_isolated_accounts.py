@@ -50,9 +50,10 @@ class IsolatedAccountTests(unittest.TestCase):
         workflow = (Path(__file__).parent / ".github/workflows/public_link_schedule.yml").read_text()
         self.assertIn("- cron: '43 9 * * *'", workflow)
         self.assertIn("""github.event.schedule == '43 9 * * *' && '["tarladaki"]'""", workflow)
-        for line in workflow.splitlines():
-            if "AUTO_BACKFILL_ENABLED:" in line:
-                self.assertIn("github.event.schedule != '43 9 * * *'", line)
+        backfill = workflow.split("AUTO_BACKFILL_ENABLED:", 1)[1].split(
+            "# Only User token", 1)[0]
+        self.assertIn("github.event.schedule != '43 9 * * *'", backfill)
+        self.assertIn("check missed normal Tarladaki noon slot", backfill)
         buffer_job = workflow.split("\n  buffer-x:", 1)[1].split("    needs:", 1)[0]
         self.assertIn("github.event.schedule != '43 9 * * *'", buffer_job)
         self.assertEqual(workflow.count("env.QUIET_NOON_BACKUP != 'true'"), 2)
