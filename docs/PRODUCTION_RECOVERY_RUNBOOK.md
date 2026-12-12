@@ -930,3 +930,10 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 - Kanıt: [canlı iş 150631032555](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48973984545/job/150631032555) `NEXT: 579.mp4` ardından `video_fingerprint_invalid_frame`; yeni doğrulanmış gönderi 0, güvenli yayın öncesi yeniden deneme kayıtları 2. Bozuk kare çıktısının temel medya/seek nedeni henüz canlı doğrulanmadı.
 - Düzeltme: Aynı örnekleme zamanında giriş seek geçersiz uzunluk veya decode hatası döndürürse, tek sınırlı decoder-side seek denemesi yap. 72 baytlık üç kare ve mevcut hash/benzerlik kuralları değişmez. İkinci hata/timeout yine kapalı kalır; Meta POST tekrarı yok.
 - Test: `test_media_similarity_recovery.py` dört çevrimdışı regresyon; CI ve gerçek sonraki normal koşum kanıtı ayrı gereklidir. Film ve Fasulye belirsiz yayın niyetleri bu değişiklikle temizlenmez.
+
+
+## 12 Aralık 2026 — belirsiz Instagram açıklaması bağımsız Facebook planını engelleyebiliyor
+
+- Kanıt: [Tarladaki canlı iş 150631032391](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48973984545/job/150631032391) birden fazla aynı caption, 684.mp4 için belirsiz IG intent ve sıfır yeni gönderi bildirdi. Bu log tek başına yeni uygun Facebook adayı bulunduğunu kanıtlamaz.
+- Düzeltme: Tam eşleşen pre-publish binary HTTP400 karantinası varsa aday iki platformda da atlanır. Gerçek belirsiz IG sonucu varsa Instagram bekler, aynı kaynak iki platformda atlanır, sonraki bağımsız Facebook adayları normal dedupe ve kota kapılarından geçer. Film/ToonZone seri korumaları değişmez; POST tekrarı veya geçmiş temizliği yok.
+- Test: İki mock senaryo `test_public_link_runtime.py`; CI ve yeni canlı gönderi kanıtı ayrı gereklidir.
