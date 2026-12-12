@@ -121,5 +121,21 @@ class ReadOnlyIGTests(unittest.TestCase):
         self.assertNotIn("media_publish(", src)
         self.assertNotIn("requests.put(", src)
 
+    def test_only_exact_archived_identity_failures_are_advisories(self):
+        keys = set(diag.PINNED) | set(diag.NAMED_PINNED)
+        checks = [{"route": key, "status": "BLOCKED" if key in diag.ARCHIVED_CHECKS else "EXPIRED"}
+                  for key in sorted(keys)]
+        report = diag.summarize_read_health(checks)
+        self.assertTrue(report["active_evidence_complete"])
+        self.assertEqual(report["archived_advisories"], 3)
+        self.assertFalse(report["publication_tested"])
+        for replacement in ("BLOCKED", "UNVERIFIED"):
+            bad = [{"route": row["route"], "status": replacement}
+                   if row["route"] == "film_part16" else row for row in checks]
+            self.assertFalse(diag.summarize_read_health(bad)["active_evidence_complete"])
+        self.assertFalse(diag.summarize_read_health([])["active_evidence_complete"])
+        self.assertFalse(diag.summarize_read_health(checks + [checks[0]])["active_evidence_complete"])
+
+
 if __name__ == "__main__":
     unittest.main()
