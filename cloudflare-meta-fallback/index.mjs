@@ -97,7 +97,11 @@ export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Da
   if (!slotsAt(slot.time).some(s => s.key === slot.key && s.from === slot.from && s.route === slot.route)
       || Math.abs(now - slot.time) > 120000) return {state:'hold', reason:'stale_or_invalid_tick'};
   if (!['enabled', 'dry-run'].includes(env.FALLBACK_MODE)) return {state:'disabled'};
+  const started = Date.now();
   const decision = await evaluate(slot, env, fetcher);
+  // A slow read must not extend the original two-minute dispatch window.
+  if (Math.abs(now + Math.max(0, Date.now() - started) - slot.time) > 120000)
+    return {state:'hold', reason:'stale_or_invalid_tick'};
   if (decision.state !== 'missing_attempt' || env.FALLBACK_MODE === 'dry-run') return decision;
   // Reserve durably BEFORE POST. Unknown HTTP outcomes retain the reservation;
   // a redelivered Cron event, cold start or transport error cannot re-dispatch.
