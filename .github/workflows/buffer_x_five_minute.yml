@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   queue:
-    if: vars.BUFFER_X_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    if: ${{ false }} # Owner cancelled X publishing; retain workflow history without processing queue.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
