@@ -1,0 +1,1 @@
+One guarded normal noon Tarladaki opportunity. No catch-up, no other routes, no notifications. Expires 13:20 TRT.
