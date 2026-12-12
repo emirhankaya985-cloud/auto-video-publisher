@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from merge_account_states import (merge_account_states, read_scoped_results,
-                                  write_empty_merge_report, SCOPES)
+                                  write_empty_merge_report, main, SCOPES)
 from public_link_runtime import account_scope, owned_humor_source
 
 
@@ -23,12 +23,28 @@ class IsolatedAccountTests(unittest.TestCase):
 
     def test_empty_merge_report_marks_all_scopes_missing_and_unverified(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "merge-account-report.json"
+            path = Path(tmp) / "link-runtime" / "merge-account-report.json"
+            self.assertFalse(path.parent.exists())
             write_empty_merge_report(path)
             report = json.loads(path.read_text(encoding="utf-8"))
+            self.assertFalse(path.with_name("state.json").exists())
         self.assertEqual(report["merged_accounts"], [])
         self.assertEqual(report["missing_accounts"], list(SCOPES))
         self.assertFalse(report["publication_verified"])
+
+    def test_missing_receipts_do_not_create_or_overwrite_combined_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("merge_account_states.Path", side_effect=lambda path: root / path):
+                self.assertIs(main(), False)
+                runtime = root / "link-runtime"
+                combined = runtime / "state.json"
+                self.assertFalse(combined.exists())
+                previous_content = json.dumps(state({"film:facebook:1": {
+                    "route": "film", "status": "done"}}))
+                combined.write_text(previous_content, encoding="utf-8")
+                self.assertIs(main(), False)
+                self.assertEqual(combined.read_text(encoding="utf-8"), previous_content)
 
     def test_invalid_scope_fails_closed(self):
         with patch.dict("os.environ", {"PUBLISH_ACCOUNT_SCOPE": "unknown"}):
