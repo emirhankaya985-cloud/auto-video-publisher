@@ -1282,6 +1282,15 @@ def _instagram_source_publish_account(route, *, config=None):
 
 
 def plan(audit=False):
+    # Validate isolation before any network request. A scoped worker needs
+    # only its own source catalog; shared-humor history checks below remain
+    # mandatory even though the other account uses the same Drive folder.
+    scope = account_scope()
+    scoped_routes = {route: config for route, config in ROUTES.items()
+                     if not scope or route == scope}
+    required_sources = {source for source, _page in scoped_routes.values()}
+    if "toonzone" in required_sources:
+        required_sources.add("covers")
     now = datetime.now(TR)
     day = now.date().isoformat()
     state = restore()
@@ -1299,13 +1308,15 @@ def plan(audit=False):
         from instagram_source_config import active_publish_account, load_config
         source_config = load_config()
         source_publish_accounts = {
-            route: account for route in ROUTES
+            route: account for route in scoped_routes
             if (account := active_publish_account(route, config=source_config))
         }
     report = [f"# Public link publisher — {day}", "", "YouTube: disabled. Drive OAuth: not used.", ""]
     catalogs = {}
     unavailable_catalogs = set()
     for key, value in FOLDERS.items():
+        if key not in required_sources:
+            continue
         try:
             catalogs[key] = inventory(value)
         except Exception as exc:
@@ -1367,7 +1378,6 @@ def plan(audit=False):
     # Reserve the exact final caption per route/platform within this batch.
     # Different Drive IDs with identical text are not two safe posts.
     planned_caption_hashes = set()
-    scope = account_scope()
     # A signed, exact-date workflow gate sets this flag for the PRIMARY Film
     # route only. It cannot affect normal slots, other routes or later dates.
     film_ten_once = (os.getenv("FILM_TEN_PARTS_ONCE") == "true"
@@ -2194,7 +2204,7 @@ def plan(audit=False):
     save(STATE, state)
     save(PLAN, plans)
     from content_stock import build_stock, stock_markdown
-    stocks = build_stock(catalogs, state, ROUTES,
+    stocks = build_stock(catalogs, state, scoped_routes,
                          {r: (4 if r == 'toonzone' else 5)
                           for r in ROUTES}, unavailable=unavailable_catalogs,
                          generated_caption_dirs=generated_caption_dirs)
