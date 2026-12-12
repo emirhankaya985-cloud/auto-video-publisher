@@ -1167,17 +1167,28 @@ def notify_report_if_usable(report, *, send=None):
         if not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
             return "notification_transport_failed"
         key = f"daily-stats-report|{day}"
+        delivery = {"phone_delivery_verified": False}
+        report.comparison["notification_delivery"] = delivery
         try:
-            if not should_send(key):
-                return "duplicate_suppressed"
             health_report = report.comparison.get("engagement_health")
             if isinstance(health_report, dict):
                 health_digest = format_engagement_health_digest(health_report)
                 body = health_digest
             else:
                 body = compact_phone_report(str(report), list(ACCOUNT_TARGETS))
+        except Exception as exc:
+            delivery["format"] = {"status": "failed", "error_type": type(exc).__name__}
+            return "notification_transport_failed"
+        ntfy_failed = False
+        telegram_failed = False
+        try:
+            ntfy_due = should_send(key)
+            if not ntfy_due:
+                delivery["ntfy"] = {"status": "duplicate_suppressed"}
+            else:
+                delivery["ntfy"] = {"status": "pending"}
             source_summary = report.comparison.get("instagram_source_report")
-            if (isinstance(source_summary, dict)
+            if (ntfy_due and isinstance(source_summary, dict)
                     and source_summary.get("status") in {"active", "degraded", "unavailable"}):
                 from instagram_source_report import format_daily_source_report
                 addon = "\n\n" + format_daily_source_report(source_summary)
@@ -1187,40 +1198,65 @@ def notify_report_if_usable(report, *, send=None):
                     pointer = "\n\n📥 Instagram kaynak ayrıntıları: GitHub Actions raporu."
                     if len((body + pointer).encode("utf-8")) <= MAX_NTFY_MESSAGE_BYTES:
                         body += pointer
-            send_ntfy(f"🌙 Günlük sosyal medya raporu — {day}", body,
-                      timeout=20, require_ack=True)
-            try:
-                mark_result(key, True)
-            except Exception:
-                print("::warning::daily_report_dedupe_persist_failed", flush=True)
-            telegram_key = f"daily-stats-engagement-health-telegram|{day}"
-            if telegram_configured():
+            if ntfy_due:
+                receipt = send_ntfy(f"🌙 Günlük sosyal medya raporu — {day}", body,
+                                    timeout=20, require_ack=True)
+                delivered = isinstance(receipt, dict) and receipt.get("server_ack") is True
+                delivery["ntfy"] = {"status": "server_ack" if delivered else "ack_missing"}
+                ntfy_failed = not delivered
                 try:
-                    if should_send(telegram_key):
-                        receipt = send_telegram(
-                            f"🌙 Günlük etkileşim sağlık raporu — {day}",
-                            health_digest if isinstance(health_report, dict) else body)
-                        delivered = isinstance(receipt, dict) and receipt.get("server_ack") is True
-                        mark_result(telegram_key, delivered,
-                                    None if delivered else "telegram_ack_missing")
-                except Exception as exc:
-                    try:
-                        mark_result(telegram_key, False, type(exc).__name__)
-                    except Exception:
-                        pass
-                    print("::warning::daily_health_telegram_failed error_type="
-                          + type(exc).__name__, flush=True)
-            else:
-                print("::warning::daily_health_telegram_not_configured", flush=True)
-            return "notification_checked"
+                    if delivered:
+                        mark_result(key, True)
+                    else:
+                        mark_result(key, False, "ntfy_ack_missing")
+                except Exception:
+                    print("::warning::daily_report_dedupe_persist_failed", flush=True)
         except Exception as exc:
+            ntfy_failed = True
+            delivery["ntfy"] = {"status": "failed", "error_type": type(exc).__name__}
             try:
                 mark_result(key, False, type(exc).__name__)
             except Exception:
                 pass
             print("::warning::daily_report_notification_failed error_type="
                   + type(exc).__name__, flush=True)
+        # Telegram has its own receipt and dedupe key. An ntfy outage or
+        # prior ntfy ACK must not prevent this independent destination.
+        telegram_key = f"daily-stats-engagement-health-telegram|{day}"
+        try:
+            if not telegram_configured():
+                delivery["telegram"] = {"status": "not_configured"}
+                print("::warning::daily_health_telegram_not_configured", flush=True)
+            elif not should_send(telegram_key):
+                delivery["telegram"] = {"status": "duplicate_suppressed"}
+            else:
+                receipt = send_telegram(
+                    f"🌙 Günlük etkileşim sağlık raporu — {day}",
+                    health_digest if isinstance(health_report, dict) else body)
+                delivered = isinstance(receipt, dict) and receipt.get("server_ack") is True
+                delivery["telegram"] = {"status": "server_ack" if delivered else "ack_missing"}
+                telegram_failed = not delivered
+                try:
+                    mark_result(telegram_key, delivered,
+                                None if delivered else "telegram_ack_missing")
+                except Exception:
+                    delivery["telegram"]["dedupe_persisted"] = False
+                    print("::warning::daily_health_telegram_dedupe_persist_failed", flush=True)
+        except Exception as exc:
+            telegram_failed = True
+            delivery["telegram"] = {"status": "failed", "error_type": type(exc).__name__}
+            try:
+                mark_result(telegram_key, False, type(exc).__name__)
+            except Exception:
+                pass
+            print("::warning::daily_health_telegram_failed error_type="
+                  + type(exc).__name__, flush=True)
+        if ntfy_failed or telegram_failed:
             return "notification_transport_failed"
+        if all(delivery.get(channel, {}).get("status") in {"duplicate_suppressed", "not_configured"}
+               for channel in ("ntfy", "telegram")):
+            return "duplicate_suppressed"
+        return "notification_checked"
     if event_name and event_name != "workflow_dispatch":
         return "non_scheduled_send_suppressed"
     try:
@@ -1243,7 +1279,14 @@ if __name__ == "__main__":
     print(report)
     write_step_summary(report)
     outcome = report_delivery_health(report.comparison)
-    notify_report_if_usable(report)
+    report.comparison["notification_status"] = notify_report_if_usable(report)
+    # Retain actual sanitized transport outcomes in the existing evidence
+    # artifact; successful metric collection is separate from delivery.
+    comparison_path.write_text(json.dumps(report.comparison, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("NOTIFICATION_DELIVERY " + json.dumps({
+        "status": report.comparison["notification_status"],
+        "delivery": report.comparison.get("notification_delivery", {}),
+    }), flush=True)
     if outcome == "partial_persisted":
         print("::warning::Rapor kısmi: platform hataları belirtildi, doğrulanmış veri arşivlendi; eksik metrikler sıfır değildir.", flush=True)
     elif outcome != "complete":

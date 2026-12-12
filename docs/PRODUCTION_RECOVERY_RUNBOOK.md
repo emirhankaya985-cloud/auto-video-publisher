@@ -899,6 +899,13 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 - **Güvenli düzeltme:** Planlayıcı, başarıyla yenilediği Meta geçmişinden sonra yalnız Instagram `uncertain` ve kesin HTTP 400 pre-publish kayıtlarında container durumunu GET ile tazeler. `IN_PROGRESS`, `PUBLISHED`, `FINISHED`, bilinmeyen yanıt, geçmiş belirsizliği veya publish denemesi kaydı hiçbir retry izni vermez. `EXPIRED`/`ERROR` durumu yalnız mevcut bounded retry sınıflandırıcısına güncel kanıt sağlar; history match/ambiguous kontrolleri ve bölüm sırası kapıları değişmez.
 - **Test / canlı durumu:** `test_instagram_container_reconcile.py`, `test_publisher_recovery.py`, `test_film_part17_expired_recovery.py` ve `test_public_link_runtime.py` yerelde geçti. PR/CI ve sonraki doğal yayın koşumu doğrulanana kadar düzeltme canlı kabul edilmez. Tarladaki 573'in güncel `IN_PROGRESS` durumu hâlâ bekletilir.
 
+## 12 Aralık 2026 — günlük raporun bildirim kanalları birbirini engelliyordu
+
+- **Kanıt:** [48965317916](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48965317916) rapor işi success olmasına rağmen `daily_report_notification_failed error_type=ValueError` yazdı. #384 payload düzeltmesi ana dala alındı; bu hata tek başına kesin üretim exception nedenini göstermez.
+- **Ayrı doğrulanan kod hatası:** `notify_report_if_usable` içindeki ntfy exception veya ntfy tekilleştirme dönüşü, kendi tekilleştirme anahtarı olan Telegram gönderimini de engelliyordu. Bu davranış fixture ile tekrarlandı; üretimde Telegram'ın neden teslim edilemediği hakkında ek varsayım yapılmaz.
+- **Güvenli düzeltme:** İki kanalın gönderim, ACK ve tekilleştirme sonuçlarını ayrı tut. Birinin başarısızlığı veya önceki ACK'si diğerini durdurmaz. Hiçbir belirsiz POST yeniden denenmez. `account-views-comparison` artifact'ına temizlenmiş `notification_delivery` ve `notification_status` eklenir. Rapor ölçüm başarısı ve telefon teslimatı birbirinden ayrıdır.
+- **Test:** ntfy kesintisinde tek Telegram denemesi; önceki ntfy ACK'si varken bekleyen Telegram; ACK eksikliğinde başarısız teslimat; tekilleştirme depolama hatasında gerçek server ACK'sinin korunması. Bildirim regresyonları mock ile çalıştırıldı; canlı sonuçlar ayrıca koşum linkiyle doğrulanmalıdır.
+
 ## 12 Aralık 2026 — hesap işçisi ilgisiz bütün kaynak klasörlerini taradı
 
 - Kanıt: `48960282648` koşumunda Tarladaki plan adımı 09:56:18–10:26:30 UTC sürdü. İşçi yalnız Tarladaki için çalışmasına rağmen mizah, Gönle, Daily Laugh, Film, ToonZone ve kapak klasörlerini taradı. Süre sonunda 10:20 UTC kapanan tek seferlik öğlen penceresi geçilmişti; güvenli kapı yeni yükleme yapmadan durdu. [Koşum](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48960282648).
