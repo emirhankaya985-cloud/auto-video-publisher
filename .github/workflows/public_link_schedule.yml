@@ -8,6 +8,7 @@ on:
       - 'docs/publisher-safe-audit-2026-10-25.md'
       - 'docs/owner-authorized-meta-repair-2026-11-20.md'
       - 'docs/owner-authorized-tarladaki-ig-once-2026-12-12.md'
+      - 'docs/tarladaki-normal-noon-recovery-2026-12-12.md'
       - 'docs/publisher-one-shot-v2-2026-10-25.md'
       - 'docs/ig-v3-rescue-once-2026-10-26.md'
       - 'docs/ig-v4-compact-publish-once-2026-10-26.md'
@@ -68,6 +69,7 @@ jobs:
         # Scheduled ticks instantiate ONLY route workers for that cron.
         account_scope: >-
           ${{ fromJSON(
+            github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12' && '["tarladaki"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' && '["tarladaki"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_gonle' && '["gonle"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_daily_laugh' && '["daily_laugh"]' ||
@@ -100,7 +102,7 @@ jobs:
     env:
       PUBLISH_ACCOUNT_SCOPE: ${{ matrix.account_scope }}
       GH_TOKEN: ${{ github.token }}
-      QUIET_NOON_BACKUP: ${{ github.event_name == 'schedule' && github.event.schedule == '43 9 * * *' && 'true' || 'false' }}
+      QUIET_NOON_BACKUP: ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * * *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
       DASHBOARD_DATABASE_URL: ${{ secrets.DASHBOARD_DATABASE_URL }}
       IG_SOURCE_PUBLISHING_ENABLED: ${{ vars.IG_SOURCE_PUBLISHING_ENABLED }}
@@ -119,7 +121,7 @@ jobs:
       SUBTITLE_MODEL_DIR: ${{ github.workspace }}/speech-model
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
-      AUTO_BACKFILL_ENABLED: ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
+      AUTO_BACKFILL_ENABLED: ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -240,6 +242,7 @@ jobs:
         id: release_gate
         env:
           REQUESTED_MODE: ${{ inputs.mode || 'audit' }}
+          LINK_AUTOMATION_ENABLED: ${{ vars.LINK_AUTOMATION_ENABLED }}
         run: |
           # Only the first backup attempt during the original noon window may publish.
           # A delayed schedule or a manual re-run remains read-only.
@@ -501,7 +504,7 @@ jobs:
       always() && needs.meta.result != 'cancelled' &&
       (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) &&
       (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && !startsWith(inputs.account_scope, 'retry_'))) &&
-      !(github.event_name == 'push' && github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12') &&
+      !(github.event_name == 'push' && (github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' || github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
     needs: [meta]
     runs-on: ubuntu-24.04
