@@ -275,6 +275,95 @@ class LinkRuntimeSafety(unittest.TestCase):
             for key, row in old_entries.items():
                 self.assertEqual(state["entries"][key], row)
 
+    def test_ambiguous_uncertain_ig_holds_only_ig_and_allows_fresh_facebook(self):
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            state = {"schema": 1, "episode_days": {}, "entries": {}}
+            state["entries"]["penguen:instagram:old"] = {
+                "route": "penguen", "platform": "instagram", "file": "404.mp4",
+                "caption_hash": runtime.caption_key("reused"), "status": "uncertain",
+                "container_publish_attempted": True,
+                "failure": {"reason": "api_post_uncertain", "safe_to_repost": False}}
+            old_entries = json.loads(json.dumps(state["entries"]))
+            files = {n: {"id": i, "name": n} for n, i in (("404.mp4", "old"), ("405.mp4", "new"))}
+            replacements = {"ROOT": root, "STATE": root / "state.json", "PLAN": root / "plan.json",
+                            "ROUTES": {"penguen": ("humor", "Beyinsiz Penguen"),
+                                       "tarladaki": ("humor", "Tarladaki Fasulye")},
+                            "FOLDERS": {"humor": "folder"}}
+            for k, v in replacements.items(): stack.enter_context(patch.object(runtime, k, v))
+            stack.enter_context(patch.dict(os.environ, {"PUBLISH_ACCOUNT_SCOPE": "penguen",
+                "GITHUB_RUN_ID": "456", "GITHUB_STEP_SUMMARY": str(root / "summary.md")}))
+            stack.enter_context(patch.object(runtime, "owned_humor_source", return_value=True))
+            stack.enter_context(patch.object(runtime, "restore", return_value=state))
+            stack.enter_context(patch.object(runtime, "apply_verified_migration"))
+            stack.enter_context(patch.object(runtime, "load_meta_auth", return_value={"pages": [
+                {"page_name": "Beyinsiz Penguen", "instagram_id": "ig"},
+                {"page_name": "Tarladaki Fasulye", "instagram_id": "other"}]}))
+            stack.enter_context(patch.object(runtime, "inventory", return_value=files))
+            history = [{"id": str(i), "description": "reused", "caption": "reused",
+                        "created_time": "2026-01-01T12:00:00Z"} for i in (101, 102)]
+            stack.enter_context(patch.object(runtime, "graph_rows", side_effect=lambda page, p:
+                history if page["page_name"] == "Beyinsiz Penguen" and p == "instagram" else []))
+            stack.enter_context(patch.object(runtime, "target_count", return_value=5))
+            stack.enter_context(patch.object(runtime, "seed_done", return_value=False))
+            stack.enter_context(patch.object(runtime, "copies", side_effect=lambda r, item, f, t:
+                ({"facebook": "reused" if item["id"] == "old" else "fresh",
+                  "instagram": "reused" if item["id"] == "old" else "fresh"}, "matching-txt")))
+            runtime.plan()
+            planned = json.loads((root / "plan.json").read_text())
+            self.assertEqual([p["id"] for p in planned], ["new"])
+            self.assertEqual(planned[0]["platforms"], ["facebook"])
+            self.assertNotIn("penguen:facebook:old", state["entries"])
+            self.assertNotIn("penguen:instagram:new", state["entries"])
+            for key, row in old_entries.items():
+                self.assertEqual(state["entries"][key]["status"], row["status"])
+                self.assertNotIn("post_id", state["entries"][key])
+
+    def test_ambiguous_definite_ig_binary_rejection_allows_new_both_platforms(self):
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            state = {"schema": 1, "episode_days": {}, "entries": {}}
+            state["entries"]["penguen:instagram:old"] = {
+                "route": "penguen", "platform": "instagram", "file": "404.mp4",
+                "caption_hash": runtime.caption_key("reused"), "status": "uncertain",
+                "container_publish_attempted": False,
+                "failure": {"reason": "invalid_media_or_graph_request", "stage": "Instagram ikili video aktarımı", "http_status": 400, "safe_to_repost": False}}
+            old_entries = json.loads(json.dumps(state["entries"]))
+            files = {n: {"id": i, "name": n} for n, i in (("404.mp4", "old"), ("405.mp4", "new"))}
+            replacements = {"ROOT": root, "STATE": root / "state.json", "PLAN": root / "plan.json",
+                            "ROUTES": {"penguen": ("humor", "Beyinsiz Penguen"),
+                                       "tarladaki": ("humor", "Tarladaki Fasulye")},
+                            "FOLDERS": {"humor": "folder"}}
+            for k, v in replacements.items(): stack.enter_context(patch.object(runtime, k, v))
+            stack.enter_context(patch.dict(os.environ, {"PUBLISH_ACCOUNT_SCOPE": "penguen",
+                "GITHUB_RUN_ID": "456", "GITHUB_STEP_SUMMARY": str(root / "summary.md")}))
+            stack.enter_context(patch.object(runtime, "owned_humor_source", return_value=True))
+            stack.enter_context(patch.object(runtime, "restore", return_value=state))
+            stack.enter_context(patch.object(runtime, "apply_verified_migration"))
+            stack.enter_context(patch.object(runtime, "load_meta_auth", return_value={"pages": [
+                {"page_name": "Beyinsiz Penguen", "instagram_id": "ig"},
+                {"page_name": "Tarladaki Fasulye", "instagram_id": "other"}]}))
+            stack.enter_context(patch.object(runtime, "inventory", return_value=files))
+            history = [{"id": str(i), "description": "reused", "caption": "reused",
+                        "created_time": "2026-01-01T12:00:00Z"} for i in (101, 102)]
+            stack.enter_context(patch.object(runtime, "graph_rows", side_effect=lambda page, p:
+                history if page["page_name"] == "Beyinsiz Penguen" and p == "instagram" else []))
+            stack.enter_context(patch.object(runtime, "target_count", return_value=5))
+            stack.enter_context(patch.object(runtime, "seed_done", return_value=False))
+            stack.enter_context(patch.object(runtime, "copies", side_effect=lambda r, item, f, t:
+                ({"facebook": "reused" if item["id"] == "old" else "fresh",
+                  "instagram": "reused" if item["id"] == "old" else "fresh"}, "matching-txt")))
+            runtime.plan()
+            planned = json.loads((root / "plan.json").read_text())
+            self.assertEqual([p["id"] for p in planned], ["new"])
+            self.assertEqual(set(planned[0]["platforms"]), {"facebook", "instagram"})
+            self.assertNotIn("penguen:facebook:old", state["entries"])
+            for key, row in old_entries.items():
+                self.assertEqual(state["entries"][key]["status"], row["status"])
+                self.assertNotIn("post_id", state["entries"][key])
+
     def test_film_second_batch_holds_same_caption_from_different_drive_ids(self):
         # Production evidence: Bickin_Part_1.mp4 and Bickin_Part_1 (1).mp4
         # received separate Facebook IDs despite the same caption hash.
