@@ -56,16 +56,16 @@ function repositoryPath(env, suffix) {
   return `https://api.github.com/repos/${owner}/${repository}${suffix}`;
 }
 
-async function githubRequest(url, env, fetchImpl, options = {}) {
+async function githubRequest(url, env, fetchImpl) {
   const token = required(env, "GITHUB_TOKEN");
   const response = await fetchImpl(url, {
-    ...options,
+    method: "GET",
+    redirect: "error",
     headers: {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": API_VERSION,
       "User-Agent": "auto-video-publisher-cloudflare-fallback",
-      ...options.headers,
     },
   });
 
@@ -130,8 +130,12 @@ export async function runFallback(
   const now = new Date(scheduledTime);
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid Cloudflare cron timestamp");
   const mode = env.FALLBACK_MODE || "disabled";
-  if (!["disabled", "dry-run", "enabled"].includes(mode)) {
-    throw new Error("FALLBACK_MODE must be disabled, dry-run, or enabled");
+  if (mode === "enabled") {
+    logger.info("Legacy workflow dispatch is retired; no GitHub requests.");
+    return { action: "blocked-legacy-dispatch" };
+  }
+  if (!["disabled", "dry-run"].includes(mode)) {
+    throw new Error("FALLBACK_MODE must be disabled or dry-run");
   }
   if (mode === "disabled") {
     logger.info("Cloudflare fallback is disabled; no GitHub check or dispatch.");
@@ -158,9 +162,7 @@ export async function runFallback(
   }
   const workflowIds = new Set([mainWorkflowId, backupWorkflowId]);
 
-  // Four read-only snapshots: last schedule/dispatch and any queued/running job.
-  // The existing GitHub concurrency group and Drive slot state remain the final
-  // duplicate-publication safeguards if a delayed GitHub cron races this check.
+  // Four read-only snapshots of schedule, dispatch, and active jobs.
   const [scheduledRuns, dispatchedRuns, queuedRuns, runningRuns] = await Promise.all([
     listRuns(env, fetchImpl, "branch=main&event=schedule&per_page=100"),
     listRuns(env, fetchImpl, "branch=main&event=workflow_dispatch&per_page=100"),
@@ -191,28 +193,8 @@ export async function runFallback(
     return { action: "recent-trigger" };
   }
 
-  if (mode === "dry-run") {
-    logger.info("GitHub schedule is stale; dry-run only, no workflow dispatch.");
-    return { action: "would-dispatch" };
-  }
-
-  const workflowFile = encodeURIComponent(required(env, "MAIN_WORKFLOW_FILE"));
-  const dispatchUrl = repositoryPath(
-    env,
-    `/actions/workflows/${workflowFile}/dispatches`,
-  );
-  await githubRequest(dispatchUrl, env, fetchImpl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // workflow_dispatch defaults to mode=audit. A backup must explicitly
-    // request the active publisher's normal due-item path and scope.
-    body: JSON.stringify({
-      ref: "main",
-      inputs: { mode: "publish", account_scope: "standard" },
-    }),
-  });
-  logger.info("No recent GitHub trigger found; dispatched the existing publisher workflow.");
-  return { action: "dispatched" };
+  logger.info("GitHub schedule is stale; legacy observation only.");
+  return { action: "stale-observed" };
 }
 
 export default {

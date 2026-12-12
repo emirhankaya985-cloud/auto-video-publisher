@@ -19,17 +19,17 @@ const env = {
   GITHUB_TOKEN: "test-secret",
   MAIN_WORKFLOW_ID: "10",
   BACKUP_WORKFLOW_ID: "20",
-  MAIN_WORKFLOW_FILE: "public_link_schedule.yml",
   STALE_AFTER_MINUTES: "12",
-  FALLBACK_MODE: "enabled",
+  FALLBACK_MODE: "dry-run",
 };
 
-function mockGitHub({ scheduled = [], dispatched = [], queued = [], running = [], dispatchStatus = 204 } = {}) {
+function mockGitHub({ scheduled = [], dispatched = [], queued = [], running = [] } = {}) {
   const requests = [];
   const fetchImpl = async (input, init = {}) => {
     const url = new URL(input);
     requests.push({ url, init });
-    if (init.method === "POST") return new Response(null, { status: dispatchStatus });
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
 
     let workflow_runs = [];
     if (url.searchParams.get("event") === "schedule") workflow_runs = scheduled;
@@ -131,24 +131,18 @@ test("recent workflow_dispatch also acts as a heartbeat", async () => {
   assert.equal(requests.some(({ init }) => init.method === "POST"), false);
 });
 
-test("dispatches only the existing main publisher after a stale interval", async () => {
-  const { fetchImpl, requests } = mockGitHub({
-    scheduled: [run(10, "schedule", "completed", "2026-10-14T05:00:00Z")],
-  });
+test("stale enabled configuration makes zero requests, even inside a stale window", async () => {
+  const { fetchImpl, requests } = mockGitHub();
   const logs = [];
-  const result = await runFallback(Date.parse("2026-10-14T05:20:00Z"), env, fetchImpl, {
-    info: (message) => logs.push(message),
-  });
-  const dispatch = requests.find(({ init }) => init.method === "POST");
-  assert.equal(result.action, "dispatched");
-  assert.ok(dispatch);
-  assert.match(dispatch.url.pathname, /\/actions\/workflows\/public_link_schedule\.yml\/dispatches$/);
-  assert.deepEqual(JSON.parse(dispatch.init.body), {
-    ref: "main",
-    inputs: { mode: "publish", account_scope: "standard" },
-  });
-  assert.equal(dispatch.init.headers.Authorization, "Bearer test-secret");
-  assert.equal(logs.some((message) => message.includes("test-secret")), false);
+  const result = await runFallback(
+    Date.parse("2026-10-14T05:20:00Z"),
+    { FALLBACK_MODE: "enabled" },
+    fetchImpl,
+    { info: (message) => logs.push(message) },
+  );
+  assert.equal(result.action, "blocked-legacy-dispatch");
+  assert.equal(requests.length, 0);
+  assert.equal(logs.length, 1);
 });
 
 test("dry-run performs stale checks but never dispatches", async () => {
@@ -161,8 +155,8 @@ test("dry-run performs stale checks but never dispatches", async () => {
     fetchImpl,
     { info() {} },
   );
-  assert.equal(result.action, "would-dispatch");
-  assert.equal(requests.filter(({ init }) => init.method === "POST").length, 0);
+  assert.equal(result.action, "stale-observed");
+  assert.equal(requests.length, 4);
 });
 
 test("does not include response bodies or credentials in API failure messages", async () => {
@@ -176,11 +170,11 @@ test("does not include response bodies or credentials in API failure messages", 
 test("Cloudflare scheduled handler runs the same fallback decision function", async () => {
   let promise;
   worker.scheduled(
-    { scheduledTime: Date.parse("2026-10-14T04:00:00Z") },
-    env,
+    { scheduledTime: Date.parse("2026-10-14T05:20:00Z") },
+    { FALLBACK_MODE: "enabled" },
     { waitUntil(task) { promise = task; } },
   );
-  assert.deepEqual(await promise, { action: "outside-schedule" });
+  assert.deepEqual(await promise, { action: "blocked-legacy-dispatch" });
 });
 
 function batchEnv(runFactory, allFactory = async () => ({ results: [] })) {
