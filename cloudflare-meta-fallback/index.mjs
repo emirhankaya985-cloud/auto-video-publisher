@@ -76,6 +76,8 @@ export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Da
       || Math.abs(now - slot.time) > 120000) return {state:'hold', reason:'stale_or_invalid_tick'};
   if (!['enabled', 'dry-run'].includes(env.FALLBACK_MODE)) return {state:'disabled'};
   const decision = await evaluate(slot, env, fetcher);
+  // The Film :15 recovery family has no verified normal/no-op distinction yet.
+  if (slot.route === 'film') return {state:'hold', reason:'film_recovery_proof_unavailable'};
   if (decision.state !== 'missing_attempt' || env.FALLBACK_MODE === 'dry-run') return decision;
   // Reserve durably BEFORE POST. Unknown HTTP outcomes retain the reservation;
   // a redelivered Cron event, cold start or transport error cannot re-dispatch.
@@ -88,7 +90,7 @@ export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Da
   try {
     await github(`/actions/workflows/${WORKFLOW}/dispatches`, env, fetcher, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ref:'main', inputs:{mode:'publish', account_scope:slot.route}}),
+      body:JSON.stringify({ref:'main', inputs:{mode:'external_slot', account_scope:slot.route, external_slot_epoch:String(slot.from / 1000)}}),
     });
     await storage.put('reservation', {slot:slot.key, time:now, status:'dispatch_accepted'});
     return {state:'dispatched', route:slot.route, slot:slot.key};
