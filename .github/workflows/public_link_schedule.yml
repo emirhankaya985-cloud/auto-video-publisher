@@ -186,29 +186,53 @@ jobs:
         # Provider mirror stalled for five minutes in Penguen run 42799236394.
         # Bound each apt operation explicitly so failures are diagnosed instead
         # of consuming the complete account slot; no publish on failure.
-        timeout-minutes: 8
+        timeout-minutes: 11
         run: |
           # The ToonZone original-PNG and first-frame gates require Pillow.
           pip install gdown==6.4.2 pillow==13.0.0
           python -c "from PIL import Image; print('ToonZone PNG decoder ready')"
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            # Reuse the bounded official-mirror setup from the ToonZone jobs.
-            # A slow Azure mirror must not consume every pre-publication slot.
-            echo 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
-            echo 'https://security.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
-            # A mirror can rotate its package index while APT fetches it.
-            # Only retry fresh index retrieval; this step never uploads video.
+          media_runtime_ready() {
+            ffmpeg -version >/dev/null 2>&1 && ffprobe -version >/dev/null 2>&1
+          }
+          if ! media_runtime_ready; then
+            # FFmpeg needs Ubuntu only. Keep runner sources, indexes and trust untouched.
+            apt_dir="$(mktemp -d)"
+            trap 'sudo rm -rf -- "$apt_dir"' EXIT
+            chmod 0755 "$apt_dir"
+            mkdir -m 0755 "$apt_dir/lists"
+            cat > "$apt_dir/ubuntu.sources" <<'EOF'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu/
+          Suites: noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+            chmod 0644 "$apt_dir/ubuntu.sources"
+            apt_config=(
+              -o "Dir::Etc::sourcelist=$apt_dir/ubuntu.sources"
+              -o Dir::Etc::sourceparts=-
+              -o "Dir::State::lists=$apt_dir/lists/"
+              -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+              -o Acquire::Retries=1
+            )
             refresh_ffmpeg_index() {
-              timeout --signal=TERM --kill-after=10s 105s sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 update -qq
+              timeout --signal=TERM --kill-after=10s 105s sudo apt-get "${apt_config[@]}" -o APT::Update::Error-Mode=any update -qq
             }
             if ! refresh_ffmpeg_index; then
-              echo "::warning::Media package index fetch failed; rechecking once in 20 seconds."
+              echo "::warning::Ubuntu media package index fetch failed; rechecking once in 20 seconds."
               sleep 20
               refresh_ffmpeg_index
             fi
-            timeout --signal=TERM --kill-after=10s 150s sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1 install -y --no-install-recommends ffmpeg
+            # A fresh runner can require 60+ MB of signed FFmpeg packages.
+            timeout --signal=TERM --kill-after=10s 360s sudo apt-get "${apt_config[@]}" install -y --no-install-recommends ffmpeg
           fi
-          command -v ffmpeg && command -v ffprobe
+          media_runtime_ready
       - name: Verify one-shot commit authorization without any Meta writes
         id: release_gate
         env:
@@ -564,8 +588,10 @@ jobs:
       - name: Verify account isolation before any shared read-only summary
         run: python -m unittest -v test_isolated_accounts.py
       - name: Merge only matching-account state without overwriting sibling status
+        id: merge_receipts
         run: python merge_account_states.py
       - name: Preserve legacy read-only state for status tools
+        if: steps.merge_receipts.outputs.has_combined_state == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: link-state-result

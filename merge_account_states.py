@@ -70,6 +70,7 @@ def read_scoped_results(root):
 
 def write_empty_merge_report(path):
     """Record missing receipts without overwriting the last combined state."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({"schema": 1, "merged_accounts": [],
                     "missing_accounts": list(SCOPES),
@@ -78,8 +79,6 @@ def write_empty_merge_report(path):
 
 
 def main():
-    from public_link_runtime import restore, save, STATE
-
     # Only the aggregator can write the combined legacy receipt. Never use a
     # scoped environment value here or accidentally read a sibling's archive.
     if os.getenv("PUBLISH_ACCOUNT_SCOPE"):
@@ -90,7 +89,9 @@ def main():
         # Keep the last combined receipt and report missing evidence instead.
         write_empty_merge_report(Path("link-runtime/merge-account-report.json"))
         print("No account receipts were available; prior combined state preserved.")
-        return
+        return False
+    from public_link_runtime import restore, save, STATE
+
     prior = restore()
     combined = merge_account_states(prior, scoped)
     save(STATE, combined)
@@ -100,7 +101,11 @@ def main():
                     "publication_verified": False}, indent=2),
         encoding="utf-8")
     print("Merged read-only account receipts:", ", ".join(sorted(scoped)))
+    return True
 
 
 if __name__ == "__main__":
-    main()
+    has_combined_state = main()
+    if output := os.getenv("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as stream:
+            print(f"has_combined_state={str(has_combined_state).lower()}", file=stream)
