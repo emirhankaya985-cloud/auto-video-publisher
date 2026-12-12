@@ -1,5 +1,7 @@
 """Read-only fail-closed evidence for one missed normal Tarladaki noon slot."""
+import json
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
@@ -57,3 +59,51 @@ def can_publish_from_environment(now):
                                     int(os.environ["GITHUB_RUN_ID"]), now)
     except Exception:
         return False
+
+
+def valid_fresh_plan(plans, state, run_id):
+    if not isinstance(plans, list) or len(plans) > 1 or not isinstance(state, dict):
+        return False
+    entries = state.get("entries")
+    if not isinstance(entries, dict):
+        return False
+    if not plans:
+        return True
+    plan = plans[0]
+    if (not isinstance(plan, dict) or plan.get("route") != "tarladaki"
+            or not str(plan.get("id") or "") or plan.get("resume_container_id")):
+        return False
+    platforms = plan.get("platforms")
+    if (not isinstance(platforms, list) or not platforms or len(platforms) > 2
+            or any(platform not in ("facebook", "instagram") for platform in platforms)
+            or len(set(platforms)) != len(platforms)):
+        return False
+    for platform in platforms:
+        row = entries.get(f"tarladaki:{platform}:{plan['id']}")
+        if (not isinstance(row, dict) or row.get("status") != "intent"
+                or str(row.get("run_id")) != str(run_id)
+                or row.get("prepublish_retry_count", 0) != 0
+                or any(row.get(flag) for flag in (
+                    "container_resume", "expired_container_recovery",
+                    "recovery_started_at_utc", "recovery_deadline_utc"))):
+            return False
+    return True
+
+
+if __name__ == "__main__":
+    try:
+        now = datetime.now(timezone.utc)
+        ok = (os.getenv("EXACT_NOON_FALLBACK") == "true"
+              and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
+              and os.getenv("PUBLISH_ACCOUNT_SCOPE") == "tarladaki"
+              and valid_fresh_plan(
+                  json.loads(Path("link-runtime/plan.json").read_text(encoding="utf-8")),
+                  json.loads(Path("link-runtime/state.json").read_text(encoding="utf-8")),
+                  os.getenv("GITHUB_RUN_ID"))
+              and can_publish_from_environment(now)
+              and datetime.now(timezone.utc) < EXPIRES)
+    except (ValueError, OSError, TypeError):
+        ok = False
+    if not ok:
+        raise SystemExit("Noon fallback held: no provider upload performed.")
+    print("Noon fallback scope and freshness confirmed; this check performed no upload.")
