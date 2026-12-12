@@ -26,16 +26,38 @@ export function slotsAt(time) {
   });
 }
 
+// Only GETs may be retried; a POST can have reached GitHub even on timeout.
 async function github(path, env, fetcher, options = {}) {
   if (!env.GITHUB_TOKEN) throw new Error('credential_missing');
-  const response = await fetcher(BASE + path, {
-    ...options, redirect:'error', signal:AbortSignal.timeout(15000),
-    headers:{Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28',
-      'User-Agent':'avp-durable-fallback', Authorization:'Bearer ' + env.GITHUB_TOKEN,
-      ...(options.headers || {})},
-  });
-  if (!response.ok) throw new Error('github_http_' + response.status);
-  return response;
+  const read = !options.method || options.method === 'GET';
+  for (let attempt = 0; attempt < (read ? 2 : 1); attempt++) {
+    let response;
+    try {
+      response = await fetcher(BASE + path, {
+        ...options, redirect:'error', signal:AbortSignal.timeout(read ? 20000 : 15000),
+        headers:{Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28',
+          'User-Agent':'avp-durable-fallback', Authorization:'Bearer ' + env.GITHUB_TOKEN,
+          ...(options.headers || {})},
+      });
+    } catch (error) {
+      const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      if (read && attempt === 0) continue;
+      throw new Error(timeout ? 'github_timeout' : 'github_transport_error');
+    }
+    if (response.ok) return response;
+    if (read && attempt === 0 && response.status >= 500 && response.status <= 599) continue;
+    throw new Error('github_http_' + response.status);
+  }
+  throw new Error('github_transport_error');
+}
+
+export function safeReadReason(error) {
+  const code = error?.message;
+  if (typeof code === 'string' && (/^github_http_[45][0-9]{2}$/.test(code) ||
+    ['credential_missing','github_timeout','github_transport_error','history_incomplete',
+     'run_identity_unknown','run_status_unknown','job_history_empty','job_route_unknown',
+     'publisher_scope_unknown'].includes(code))) return code;
+  return 'unclassified_read_error';
 }
 
 function complete(payload, key) {
@@ -71,11 +93,14 @@ export async function evaluate(slot, env, fetcher = fetch) {
   return {state:'missing_attempt', reason:'native_route_tick_absent'};
 }
 
-export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Date.now()) {
+export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Date.now(), clock = () => performance.now()) {
   if (!slotsAt(slot.time).some(s => s.key === slot.key && s.from === slot.from && s.route === slot.route)
       || Math.abs(now - slot.time) > 120000) return {state:'hold', reason:'stale_or_invalid_tick'};
   if (!['enabled', 'dry-run'].includes(env.FALLBACK_MODE)) return {state:'disabled'};
+  const started = clock();
+  const expired = () => Math.abs(now + Math.max(0, clock() - started) - slot.time) > 120000;
   const decision = await evaluate(slot, env, fetcher);
+  if (expired()) return {state:'hold', reason:'stale_or_invalid_tick'};
   // The Film :15 recovery family has no verified normal/no-op distinction yet.
   if (slot.route === 'film') return {state:'hold', reason:'film_recovery_proof_unavailable'};
   if (decision.state !== 'missing_attempt' || env.FALLBACK_MODE === 'dry-run') return decision;
@@ -87,6 +112,7 @@ export async function dispatchOnce(slot, env, storage, fetcher = fetch, now = Da
     return true;
   });
   if (!reserved) return {state:'hold', reason:'slot_already_reserved'};
+  if (expired()) return {state:'hold', reason:'stale_after_reservation'};
   try {
     await github(`/actions/workflows/${WORKFLOW}/dispatches`, env, fetcher, {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -104,7 +130,7 @@ export class MetaFallbackSlot {
   async fetch(request) {
     try {
       return Response.json(await dispatchOnce(await request.json(), this.env, this.state.storage));
-    } catch { return Response.json({state:'hold', reason:'github_read_unverified'}); }
+    } catch (error) { return Response.json({state:'hold', reason:'github_read_unverified', detail:safeReadReason(error)}); }
   }
 }
 

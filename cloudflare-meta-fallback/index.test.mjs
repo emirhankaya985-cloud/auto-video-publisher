@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {slotsAt, evaluate, dispatchOnce} from './index.mjs';
+import {slotsAt, evaluate, dispatchOnce, safeReadReason} from './index.mjs';
 const env = {GITHUB_TOKEN:'fixture-only', FALLBACK_MODE:'enabled'};
 const at = value => Date.parse(value);
 const slot = slotsAt(at('2026-12-12T09:27:00Z')).find(s => s.route === 'tarladaki');
@@ -78,4 +78,69 @@ test('Film cannot dispatch without verified normal versus recovery-only provenan
   const film=slotsAt(at('2026-12-12T13:27:00Z')).find(s=>s.route==='film');
   const get=async (_url, opts)=>{assert.notEqual(opts.method,'POST');return json({total_count:0,workflow_runs:[]});};
   assert.equal((await dispatchOnce(film,env,storage(),get,film.time)).reason,'film_recovery_proof_unavailable');
+});
+
+test('transient read timeout and 503 get one bounded retry; no POST retry', async () => {
+  for (const first of ['timeout','503']) {
+    let gets=0, posts=0;
+    const result=await dispatchOnce(slot,env,storage(),async(_url,options)=>{
+      if(options.method==='POST') {
+        const payload = JSON.parse(options.body);
+        assert.deepEqual(payload.inputs,{mode:'external_slot',account_scope:'tarladaki',external_slot_epoch:String(slot.from / 1000)});
+        posts++;throw new DOMException('sensitive detail','TimeoutError');
+      }
+      if(++gets===1) {
+        if(first==='timeout') throw new DOMException('sensitive detail','TimeoutError');
+        return new Response(null,{status:503});
+      }
+      return json({total_count:0,workflow_runs:[]});
+    },slot.time);
+    assert.equal(gets,2);assert.equal(posts,1);
+    assert.equal(result.reason,'dispatch_outcome_unknown_slot_reserved');
+  }
+});
+test('auth failures hold immediately; read retry exhaustion holds without POST', async () => {
+  for(const status of [401,403,429,503]) {
+    let calls=0;
+    await assert.rejects(dispatchOnce(slot,env,storage(),async(_url,options)=>{
+      assert.notEqual(options.method,'POST');calls++;
+      return new Response(null,{status});
+    },slot.time), {message:'github_http_'+status});
+    assert.equal(calls,status===503?2:1);
+  }
+});
+test('read error diagnostics are allowlisted and never expose provider messages', () => {
+  for(const code of ['github_timeout','github_http_401','history_incomplete'])
+    assert.equal(safeReadReason(new Error(code)),code);
+  assert.equal(safeReadReason(new Error('Bearer private token')),'unclassified_read_error');
+});
+
+test('slow GitHub read cannot extend the original dispatch window', async () => {
+  let elapsed = 0, requests = 0;
+  const result = await dispatchOnce(slot, env, storage(), async (_url, options) => {
+    requests++;
+    assert.notEqual(options.method, 'POST');
+    elapsed = 2000;
+    return json({total_count:0,workflow_runs:[]});
+  }, slot.time + 119000, () => elapsed);
+  assert.equal(requests,1);
+  assert.equal(result.reason,'stale_or_invalid_tick');
+});
+
+test('late durable reservation is retained without dispatch', async () => {
+  let elapsed = 0, requests = 0;
+  const db = storage();
+  const transaction = db.transaction.bind(db);
+  db.transaction = async callback => {
+    const result = await transaction(callback);
+    elapsed = 2000;
+    return result;
+  };
+  const result = await dispatchOnce(slot, env, db, async (_url, options) => {
+    requests++;
+    assert.notEqual(options.method, 'POST');
+    return json({total_count:0,workflow_runs:[]});
+  }, slot.time + 119000, () => elapsed);
+  assert.equal(requests,1);
+  assert.equal(result.reason,'stale_after_reservation');
 });
