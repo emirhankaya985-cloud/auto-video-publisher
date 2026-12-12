@@ -50,7 +50,7 @@ on:
         type: choice
         required: true
         default: standard
-        options: [standard, x_two, retry_gonle, retry_daily_laugh]
+        options: [standard, tarladaki, penguen, gonle, daily_laugh, film, x_two, retry_gonle, retry_daily_laugh]
 
 permissions:
   contents: read
@@ -73,6 +73,11 @@ jobs:
             github.event_name == 'push' && github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' && '["tarladaki"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_gonle' && '["gonle"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'retry_daily_laugh' && '["daily_laugh"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'tarladaki' && '["tarladaki"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'penguen' && '["penguen"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'gonle' && '["gonle"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'daily_laugh' && '["daily_laugh"]' ||
+            github.event_name == 'workflow_dispatch' && inputs.account_scope == 'film' && '["film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-meta-repair-2026-11-20' && '["tarladaki","penguen","gonle","daily_laugh","film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-film-bickin8-2026-11-10' && '["film"]' ||
             github.event_name == 'push' && github.event.head_commit.message == 'ops: authorized-once-en-buyuk-saban-10parts-2026-11-10' && '["film"]' ||
@@ -513,7 +518,7 @@ jobs:
     if: >-
       always() && needs.meta.result != 'cancelled' &&
       (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) &&
-      (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && !startsWith(inputs.account_scope, 'retry_'))) &&
+      (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && (inputs.account_scope == 'standard' || inputs.account_scope == 'x_two'))) &&
       !(github.event_name == 'push' && (github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' || github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
     needs: [meta]

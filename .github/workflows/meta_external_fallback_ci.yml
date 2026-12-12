@@ -1,0 +1,24 @@
+name: Independent Meta fallback safety tests
+on:
+  pull_request:
+    paths:
+      - 'cloudflare-meta-fallback/**'
+      - '.github/workflows/public_link_schedule.yml'
+      - '.github/workflows/meta_external_fallback_ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare-meta-fallback/**'
+      - '.github/workflows/public_link_schedule.yml'
+      - '.github/workflows/meta_external_fallback_ci.yml'
+permissions:
+  contents: read
+jobs:
+  no-dispatch-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: node --test cloudflare-meta-fallback/index.test.mjs
