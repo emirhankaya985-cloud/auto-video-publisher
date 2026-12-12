@@ -16,7 +16,12 @@ class SafeAuditTriggerTests(unittest.TestCase):
         self.assertIn("'docs/publisher-safe-audit-2026-10-25.md'", workflow)
         self.assertIn("'docs/publisher-one-shot-v2-2026-10-25.md'", workflow)
         self.assertIn("fetch-depth: 2", workflow)
-        self.assertIn("run: python publisher_one_shot_gate.py", workflow)
+        gate = workflow.split("id: release_gate", 1)[1].split("- name:", 1)[0]
+        # The ordinary gate is the last runnable path. The only early exit
+        # in its wrapper leaves publication disabled for a stale backup.
+        self.assertTrue(gate.rstrip().endswith("python publisher_one_shot_gate.py"))
+        self.assertIn("'mode=audit' 'publish_allowed=false'", gate)
+        self.assertIn("exit 0", gate)
         self.assertIn("MODE: ${{ steps.release_gate.outputs.mode }}", workflow)
         for name in ("Persist intent before any Meta upload",
                      "Publish explicitly planned Meta videos"):
