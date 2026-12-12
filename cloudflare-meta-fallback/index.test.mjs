@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {slotsAt, evaluate, dispatchOnce} from './index.mjs';
+const env = {GITHUB_TOKEN:'fixture-only', FALLBACK_MODE:'enabled'};
+const at = value => Date.parse(value);
+const slot = slotsAt(at('2026-12-12T09:27:00Z')).find(s => s.route === 'tarladaki');
+const json = data => Response.json(data);
+function storage() {
+  const entries = new Map();
+  let queue = Promise.resolve();
+  const api = {get:async k => entries.get(k), put:async (k,v) => entries.set(k,v)};
+  return {...api, transaction(fn) { const out = queue.then(() => fn(api)); queue = out.catch(()=>{}); return out; }};
+}
+const run = (extra={}) => ({id:10, head_branch:'main', head_repository:{full_name:'emirhankaya985-cloud/auto-video-publisher'},
+  path:'.github/workflows/public_link_schedule.yml', created_at:'2026-12-12T09:07:00Z', status:'completed', ...extra});
+test('five normal routes, Istanbul hours and New York DST follow native cron', () => {
+  assert.deepEqual(slotsAt(at('2026-12-12T09:27:00Z')).map(s=>s.route), ['tarladaki','film']);
+  assert.deepEqual(slotsAt(at('2026-12-12T06:57:00Z')).map(s=>s.route), ['penguen','gonle']);
+  assert.ok(slotsAt(at('2026-12-12T14:27:00Z')).some(s=>s.route==='daily_laugh'));
+  assert.ok(slotsAt(at('2026-06-12T13:27:00Z')).some(s=>s.route==='daily_laugh'));
+  assert.ok(!slotsAt(at('2026-12-12T13:27:00Z')).some(s=>s.route==='daily_laugh'));
+  assert.deepEqual(slotsAt(at('2026-12-12T09:28:00Z')), []);
+  assert.deepEqual(slotsAt(NaN), []);
+});
+test('matching attempted route holds even failed; unrelated finished route permits missing tick', async () => {
+  for (const [route, expected] of [['tarladaki','hold'], ['film','missing_attempt']]) {
+    const fetcher = async url => url.includes('/jobs?') ? json({total_count:1,jobs:[{name:`meta (${route})`}]})
+      : json({total_count:1,workflow_runs:[run({conclusion:'failure'})]});
+    assert.equal((await evaluate(slot,env,fetcher)).state, expected);
+  }
+});
+test('active publisher and incomplete/foreign evidence fail closed', async () => {
+  assert.equal((await evaluate(slot,env,async()=>json({total_count:1,workflow_runs:[run({status:'queued'})]}))).reason,'publisher_active');
+  for (const payload of [{total_count:2,workflow_runs:[run()]},
+    {total_count:1,workflow_runs:[run({head_branch:'other'})]},
+    {total_count:1,workflow_runs:[run({head_repository:{full_name:'foreign/repo'}})]}]) {
+    await assert.rejects(evaluate(slot,env,async()=>json(payload)));
+  }
+});
+test('two concurrent deliveries dispatch once with only the exact normal route', async () => {
+  let posts=0;
+  const fetcher=async(_url, options)=>{
+    if(options.method==='POST') {
+      posts++;
+      assert.deepEqual(JSON.parse(options.body),{ref:'main',inputs:{mode:'publish',account_scope:'tarladaki'}});
+      return new Response(null,{status:204});
+    }
+    return json({total_count:0,workflow_runs:[]});
+  };
+  const db=storage();
+  const results=await Promise.all([dispatchOnce(slot,env,db,fetcher,slot.time),dispatchOnce(slot,env,db,fetcher,slot.time)]);
+  assert.equal(posts,1);
+  assert.ok(results.some(r=>r.state==='dispatched'));
+  assert.ok(results.some(r=>r.reason==='slot_already_reserved'));
+});
+test('unknown POST outcome remains durably reserved across retries', async () => {
+  let posts=0;
+  const fetcher=async(_url, options)=>{
+    if(options.method==='POST') { posts++; throw new Error('network after send'); }
+    return json({total_count:0,workflow_runs:[]});
+  };
+  const db=storage();
+  assert.equal((await dispatchOnce(slot,env,db,fetcher,slot.time)).reason,'dispatch_outcome_unknown_slot_reserved');
+  assert.equal((await dispatchOnce(slot,env,db,fetcher,slot.time)).reason,'slot_already_reserved');
+  assert.equal(posts,1);
+});
+test('dry-run, disabled, missing auth, late delivery and forged route cannot POST', async () => {
+  const fetcher=async(_url, options)=>{assert.notEqual(options.method,'POST');return json({total_count:0,workflow_runs:[]});};
+  const db=storage();
+  assert.equal((await dispatchOnce(slot,{...env,FALLBACK_MODE:'dry-run'},db,fetcher,slot.time)).state,'missing_attempt');
+  assert.equal((await dispatchOnce(slot,{...env,FALLBACK_MODE:'disabled'},db,fetcher,slot.time)).state,'disabled');
+  assert.equal((await dispatchOnce(slot,env,db,fetcher,slot.time+120001)).reason,'stale_or_invalid_tick');
+  assert.equal((await dispatchOnce({...slot,route:'toonzone'},env,db,fetcher,slot.time)).reason,'stale_or_invalid_tick');
+  await assert.rejects(dispatchOnce(slot,{FALLBACK_MODE:'enabled'},db,fetcher,slot.time));
+});
