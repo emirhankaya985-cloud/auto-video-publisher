@@ -23,7 +23,7 @@ from analytics_drive_store import get_or_create_archive_folder, download_history
 from analytics_github_history import restore_history
 from publication_github_progress import restore_publication_state, ledger_progress
 from meta_report_tables import ntfy_table, publication_telegram
-from ntfy_notifications import send_ntfy
+from ntfy_notifications import MAX_NTFY_MESSAGE_BYTES, send_ntfy
 from telegram_notifications import STATISTICS_KEYBOARD, send_telegram, telegram_configured
 from ntfy_phone_report import compact_phone_report
 from token_status_tracker import account_summary, build_inventory
@@ -1171,15 +1171,22 @@ def notify_report_if_usable(report, *, send=None):
             if not should_send(key):
                 return "duplicate_suppressed"
             health_report = report.comparison.get("engagement_health")
-            body = compact_phone_report(str(report), list(ACCOUNT_TARGETS))
             if isinstance(health_report, dict):
                 health_digest = format_engagement_health_digest(health_report)
                 body = health_digest
+            else:
+                body = compact_phone_report(str(report), list(ACCOUNT_TARGETS))
             source_summary = report.comparison.get("instagram_source_report")
             if (isinstance(source_summary, dict)
                     and source_summary.get("status") in {"active", "degraded", "unavailable"}):
                 from instagram_source_report import format_daily_source_report
-                body += "\n\n" + format_daily_source_report(source_summary)
+                addon = "\n\n" + format_daily_source_report(source_summary)
+                if len((body + addon).encode("utf-8")) <= MAX_NTFY_MESSAGE_BYTES:
+                    body += addon
+                else:
+                    pointer = "\n\n📥 Instagram kaynak ayrıntıları: GitHub Actions raporu."
+                    if len((body + pointer).encode("utf-8")) <= MAX_NTFY_MESSAGE_BYTES:
+                        body += pointer
             send_ntfy(f"🌙 Günlük sosyal medya raporu — {day}", body,
                       timeout=20, require_ack=True)
             try:
