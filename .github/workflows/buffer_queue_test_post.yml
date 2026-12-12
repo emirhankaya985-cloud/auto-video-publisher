@@ -35,7 +35,7 @@ jobs:
       - run: python -m unittest -v test_buffer_queue_test_post.py
 
   queue-test:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'emirhankaya985-cloud/auto-video-publisher' && github.ref == 'refs/heads/main' && inputs.confirm_public_queue == true && github.run_attempt == 1
+    if: ${{ false }} # Owner cancelled X publication, including manual test posts.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
