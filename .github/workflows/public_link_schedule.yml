@@ -513,14 +513,8 @@ jobs:
         run: python toonzone_cover_health_gate.py
 
   buffer-x:
-    # Optional post-processor consumes archived plans in its own runner. It
-    # cannot fail, retry, or alter the existing Meta publication job.
-    if: >-
-      always() && needs.meta.result != 'cancelled' &&
-      (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) &&
-      (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && (inputs.account_scope == 'standard' || inputs.account_scope == 'x_two'))) &&
-      !(github.event_name == 'push' && (github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' || github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) &&
-      (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
+    # Owner cancelled X publication. Never consume or queue X plans.
+    if: ${{ false }}
     needs: [meta]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
