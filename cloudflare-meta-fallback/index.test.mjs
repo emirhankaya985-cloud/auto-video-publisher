@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {slotsAt, evaluate, dispatchOnce} from './index.mjs';
+import {slotsAt, evaluate, dispatchOnce, safeReadReason} from './index.mjs';
 const env = {GITHUB_TOKEN:'fixture-only', FALLBACK_MODE:'enabled'};
 const at = value => Date.parse(value);
 const slot = slotsAt(at('2026-12-12T09:27:00Z')).find(s => s.route === 'tarladaki');
@@ -72,4 +72,35 @@ test('dry-run, disabled, missing auth, late delivery and forged route cannot POS
   assert.equal((await dispatchOnce(slot,env,db,fetcher,slot.time+120001)).reason,'stale_or_invalid_tick');
   assert.equal((await dispatchOnce({...slot,route:'toonzone'},env,db,fetcher,slot.time)).reason,'stale_or_invalid_tick');
   await assert.rejects(dispatchOnce(slot,{FALLBACK_MODE:'enabled'},db,fetcher,slot.time));
+});
+
+test('transient read timeout and 503 get one bounded retry; no POST retry', async () => {
+  for (const first of ['timeout','503']) {
+    let gets=0, posts=0;
+    const result=await dispatchOnce(slot,env,storage(),async(_url,options)=>{
+      if(options.method==='POST') {posts++;throw new DOMException('sensitive detail','TimeoutError');}
+      if(++gets===1) {
+        if(first==='timeout') throw new DOMException('sensitive detail','TimeoutError');
+        return new Response(null,{status:503});
+      }
+      return json({total_count:0,workflow_runs:[]});
+    },slot.time);
+    assert.equal(gets,2);assert.equal(posts,1);
+    assert.equal(result.reason,'dispatch_outcome_unknown_slot_reserved');
+  }
+});
+test('auth failures hold immediately; read retry exhaustion holds without POST', async () => {
+  for(const status of [401,403,429,503]) {
+    let calls=0;
+    await assert.rejects(dispatchOnce(slot,env,storage(),async(_url,options)=>{
+      assert.notEqual(options.method,'POST');calls++;
+      return new Response(null,{status});
+    },slot.time), {message:'github_http_'+status});
+    assert.equal(calls,status===503?2:1);
+  }
+});
+test('read error diagnostics are allowlisted and never expose provider messages', () => {
+  for(const code of ['github_timeout','github_http_401','history_incomplete'])
+    assert.equal(safeReadReason(new Error(code)),code);
+  assert.equal(safeReadReason(new Error('Bearer private token')),'unclassified_read_error');
 });
