@@ -39,12 +39,25 @@ def visual_fingerprint(path, *, runner=subprocess.run):
         raise RuntimeError("video_fingerprint_invalid_duration")
     frames = []
     for fraction in _SAMPLE_FRACTIONS:
-        pixels = _command([
-            "ffmpeg", "-nostdin", "-v", "error", "-ss",
-            f"{duration * fraction:.3f}", "-i", path, "-an",
-            "-frames:v", "1", "-vf", "scale=9:8:flags=area,format=gray",
-            "-f", "rawvideo", "-",
-        ], timeout=45, runner=runner)
+        timestamp = f"{duration * fraction:.3f}"
+        prefix = ["ffmpeg", "-nostdin", "-v", "error"]
+        output_args = ["-an", "-frames:v", "1", "-vf",
+                       "scale=9:8:flags=area,format=gray", "-f", "rawvideo", "-"]
+        try:
+            pixels = _command(prefix + ["-ss", timestamp, "-i", path] +
+                              output_args, timeout=45, runner=runner)
+        except RuntimeError as exc:
+            if str(exc) != "video_fingerprint_decode_failed":
+                raise
+            pixels = b""
+        if len(pixels) != 72:
+            # Retry the same timestamp using decoder-side seeking. No missing
+            # samples, fabricated hashes, or relaxed duplicate checks.
+            pixels = _command(prefix + ["-i", path, "-ss", timestamp,
+                                       "-map", "0:V:0"] +
+                              output_args[:-3] + ["-pix_fmt", "gray",
+                                                  "-threads", "1"] +
+                              output_args[-3:], timeout=45, runner=runner)
         if len(pixels) != 72:
             raise RuntimeError("video_fingerprint_invalid_frame")
         bits = 0

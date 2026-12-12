@@ -923,3 +923,10 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 - **Kanıt:** Sağlık koşumu https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48973032207 iki eşlenmiş kanal bildirdi. Kaynak incelemesi, worker'ın 12 saatlik kanal önbelleği uygunsa Buffer API'ye hiç gitmeden `connection_checked` üretebildiğini gösterdi. Bu nedenle eski yeşil sonuç güncel API anahtarını veya bağlantıyı kanıtlamaz.
 - **Güvenli düzeltme:** Yalnız manuel sağlık workflow'u güncel provider keşfini zorlar; iptal edilmiş anahtar, kayıp/bağlantısız/kilitli eşlenmiş kanal kontrolü başarısız bırakır. Normal worker'ın kota koruyan önbelleği korunur. Yeni sosyal gönderi, kuyruk tekrar denemesi veya geçmiş temizleme yapılmaz.
 - **Test:** İptal anahtarının önbellekle gizlenmemesi, yeni bağlantı kopmasının reddi, doğru canlı eşleşmenin kabulü ve normal worker önbelleğinin korunması mock testleriyle doğrulandı. Canlı kabul ayrıca yeni main sağlık koşumuyla yapılmalıdır.
+
+
+## 12 Aralık 2026 — Penguen 579.mp4 parmak izi kare hatası
+
+- Kanıt: [canlı iş 150631032555](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48973984545/job/150631032555) `NEXT: 579.mp4` ardından `video_fingerprint_invalid_frame`; yeni doğrulanmış gönderi 0, güvenli yayın öncesi yeniden deneme kayıtları 2. Bozuk kare çıktısının temel medya/seek nedeni henüz canlı doğrulanmadı.
+- Düzeltme: Aynı örnekleme zamanında giriş seek geçersiz uzunluk veya decode hatası döndürürse, tek sınırlı decoder-side seek denemesi yap. 72 baytlık üç kare ve mevcut hash/benzerlik kuralları değişmez. İkinci hata/timeout yine kapalı kalır; Meta POST tekrarı yok.
+- Test: `test_media_similarity_recovery.py` dört çevrimdışı regresyon; CI ve gerçek sonraki normal koşum kanıtı ayrı gereklidir. Film ve Fasulye belirsiz yayın niyetleri bu değişiklikle temizlenmez.

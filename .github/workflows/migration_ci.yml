@@ -59,6 +59,8 @@ on:
       - 'test_publication_resilience.py'
       - 'test_film_duplicate_identity.py'
       - 'test_public_link_runtime.py'
+      - 'media_similarity.py'
+      - 'test_media_similarity_recovery.py'
       - 'test_scoped_publisher_inventory.py'
       - 'test_publisher_recovery.py'
       - 'publisher_one_shot_gate.py'
@@ -87,7 +89,7 @@ jobs:
         run: >-
           python -m unittest -v test_public_link_health.py test_telegram_publish_report.py
           test_publisher_incident_report.py test_publication_resilience.py
-          test_public_link_runtime.py test_scoped_publisher_inventory.py test_film_part17_expired_recovery.py
+          test_media_similarity_recovery.py test_public_link_runtime.py test_scoped_publisher_inventory.py test_film_part17_expired_recovery.py
           test_film_part17_readonly_reconcile.py test_toonzone_direct_media_verifier.py
           test_youtube_authorize_channel.py test_youtube_readonly_connection.py
           test_youtube_account_inventory.py test_threads_live_publish.py
