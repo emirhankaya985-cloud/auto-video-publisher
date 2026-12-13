@@ -25,17 +25,17 @@ on:
     # Run a worker only near that account's actual due slots, not seven
     # expensive GitHub runners every half-hour (owner: zero-cost operation).
     # Instagram/Facebook route time zone: Europe/Istanbul (UTC+3).
-    - cron: '7 6,9,12,15,18 * * *'        # Tarladaki 09/12/15/18/21 TRT
-    - cron: '37 6,9,12,15,18 * * *'       # Penguen :30; Gonle :15 TRT
-    - cron: '7 7,9,11,13,15 * * *'        # Film Mağarası 10/12/14/16/18 TRT; Film Second inactive
+    - cron: '7 6,9,12,15,18 * 1-12 *'        # Tarladaki 09/12/15/18/21 TRT
+    - cron: '37 6,9,12,15,18 * 1-12 *'       # Penguen :30; Gonle :15 TRT
+    - cron: '7 7,9,11,13,15 * 1-12 *'        # Film Mağarası 10/12/14/16/18 TRT; Film Second inactive
     # Five Daily Laugh slots follow New York hours. The UTC union covers both
     # DST offsets; off-season ticks are no-ops after quota/history checks.
-    - cron: '7 1,2,13,14,16,17,19,20,22,23 * * *'
+    - cron: '7 1,2,13,14,16,17,19,20,22,23 * 1-12 *'
     # One extra attempt for the already-enabled normal routes. Normal route
     # gating, provider receipts and per-account quotas still apply.
-    - cron: '43 9 * * *'                # Tarladaki noon slot backup, 12:43 TRT
-    - cron: '43 15 * * *'               # Gönle 18:43 TRT
-    - cron: '43 20 * * *'               # Daily Laugh 15:43/16:43 New York
+    - cron: '43 9 * 1-12 *'                # Tarladaki noon slot backup, 12:43 TRT
+    - cron: '43 15 * 1-12 *'               # Gönle 18:43 TRT
+    - cron: '43 20 * 1-12 *'               # Daily Laugh 15:43/16:43 New York
     - cron: '*/15 * * * *'                # Ordered-video 400 recovery for Film only
   workflow_dispatch:
     inputs:
@@ -90,13 +90,13 @@ jobs:
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'toonzone' && '["toonzone"]' ||
             github.event_name == 'workflow_dispatch' && inputs.account_scope == 'x_two' && '["tarladaki","gonle"]' ||
             github.event_name != 'schedule' && '["tarladaki","penguen","gonle","daily_laugh","film"]' ||
-            github.event.schedule == '7 6,9,12,15,18 * * *' && '["tarladaki"]' ||
-            github.event.schedule == '37 6,9,12,15,18 * * *' && '["penguen","gonle"]' ||
-            github.event.schedule == '7 7,9,11,13,15 * * *' && '["film"]' ||
-            github.event.schedule == '7 1,2,13,14,16,17,19,20,22,23 * * *' && '["daily_laugh"]' ||
-            github.event.schedule == '43 9 * * *' && '["tarladaki"]' ||
-            github.event.schedule == '43 15 * * *' && '["gonle"]' ||
-            github.event.schedule == '43 20 * * *' && '["daily_laugh"]' ||
+            github.event.schedule == '7 6,9,12,15,18 * 1-12 *' && '["tarladaki"]' ||
+            github.event.schedule == '37 6,9,12,15,18 * 1-12 *' && '["penguen","gonle"]' ||
+            github.event.schedule == '7 7,9,11,13,15 * 1-12 *' && '["film"]' ||
+            github.event.schedule == '7 1,2,13,14,16,17,19,20,22,23 * 1-12 *' && '["daily_laugh"]' ||
+            github.event.schedule == '43 9 * 1-12 *' && '["tarladaki"]' ||
+            github.event.schedule == '43 15 * 1-12 *' && '["gonle"]' ||
+            github.event.schedule == '43 20 * 1-12 *' && '["daily_laugh"]' ||
             github.event.schedule == '*/15 * * * *' && '["film"]' ||
             '["film"]'
           ) }}
@@ -116,7 +116,7 @@ jobs:
       EXTERNAL_SLOT_ENABLED: ${{ vars.META_EXTERNAL_FALLBACK_ENABLED }}
       EXTERNAL_MASTER_ENABLED: ${{ vars.LINK_AUTOMATION_ENABLED }}
       QUIET_NOON_BACKUP: >-
-        ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * * *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
+        ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * 1-12 *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
       EXACT_NOON_FALLBACK: >-
         ${{ github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12' && 'true' || 'false' }}
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
@@ -138,7 +138,7 @@ jobs:
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
       AUTO_BACKFILL_ENABLED: >-
-        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && inputs.mode != 'external_slot' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) && 'true' || 'false' }}
+        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && inputs.mode != 'external_slot' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -536,7 +536,7 @@ jobs:
     if: >-
       false &&
       always() && needs.meta.result != 'cancelled' &&
-      (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * * *' && github.event.schedule != '43 15 * * *' && github.event.schedule != '43 20 * * *')) &&
+      (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) &&
       (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && (inputs.account_scope == 'standard' || inputs.account_scope == 'x_two'))) &&
       !(github.event_name == 'push' && (github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' || github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
@@ -573,7 +573,7 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GITHUB_RUN_ID: ${{ github.run_id }}
-      BUFFER_X_SEND_DAILY_SUMMARY: ${{ github.event_name == 'schedule' && github.event.schedule == '7 7,9,11,13,15 * * *' && 'true' || 'false' }}
+      BUFFER_X_SEND_DAILY_SUMMARY: ${{ github.event_name == 'schedule' && github.event.schedule == '7 7,9,11,13,15 * 1-12 *' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
