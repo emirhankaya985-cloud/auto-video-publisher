@@ -13,14 +13,14 @@ class LowViewAssessmentTests(unittest.TestCase):
     def report(self, snapshot):
         return assess(snapshot, NOW.isoformat(), now=NOW, excluded_accounts=set())
 
-    def test_under_36_hours_is_held_even_with_zero_views(self):
-        row = {"acct": {"views": 0, "published_at": (NOW - timedelta(hours=35, minutes=59)).isoformat()}}
+    def test_under_48_hours_is_held_even_with_zero_views(self):
+        row = {"acct": {"views": 0, "published_at": (NOW - timedelta(hours=47, minutes=59)).isoformat()}}
         result = self.report({("A", "Instagram"): row})
         self.assertEqual(result["candidates"], [])
-        self.assertEqual(result["held"][0]["reason"], "younger_than_36h")
+        self.assertEqual(result["held"][0]["reason"], "younger_than_48h")
 
-    def test_36_hours_zero_and_nine_are_review_candidates(self):
-        published = (NOW - timedelta(hours=36)).isoformat()
+    def test_48_hours_zero_and_nine_are_review_candidates(self):
+        published = (NOW - timedelta(hours=48)).isoformat()
         result = self.report({("A", "Instagram"): {
             "zero": {"views": 0, "published_at": published},
             "nine": {"views": 9, "published_at": published},
@@ -181,7 +181,7 @@ class LowViewAssessmentTests(unittest.TestCase):
     def test_default_per_account_cap_is_ten_and_deletes_oldest_first(self):
         report = {"collection_complete": True, "candidates": [
             {"account": "A", "content_id": str(i), "views": 2,
-             "published_at": (NOW - timedelta(hours=36 + i)).isoformat()}
+             "published_at": (NOW - timedelta(hours=48 + i)).isoformat()}
             for i in range(11)
         ]}
         page = {"page_token": "test-token", "user_access_token": "test-user-token",
