@@ -3,7 +3,7 @@ from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 from low_view_cleanup import (assess, collect_instagram_snapshot,
-                              delete_review_candidates)
+                              delete_review_candidates, expected_instagram_sources)
 
 
 NOW = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
@@ -110,6 +110,29 @@ class LowViewAssessmentTests(unittest.TestCase):
                                                      mock.call("Page C")])
         self.assertEqual(snapshot_loader.call_count, 2)
         self.assertEqual(errors, [])
+
+    def test_excluded_accounts_are_skipped_and_not_required(self):
+        excluded = {"📺 ToonZone", "🎬 Film Mağarası"}
+        targets = [("A", "Page A", "Instagram"),
+                   ("📺 ToonZone", "ToonZone", "Instagram"),
+                   ("🎬 Film Mağarası", "Film Mağarası", "Instagram")]
+        page_lookup = mock.Mock(return_value={
+            "instagram_id": "9", "page_token": "test"})
+        loader = mock.Mock(return_value={"post": {
+            "views": 4, "published_at": (NOW - timedelta(days=3)).isoformat()}})
+
+        snapshot, errors = collect_instagram_snapshot(
+            targets=targets, get_page_info=page_lookup, snapshot_loader=loader,
+            excluded_accounts=excluded)
+        required = expected_instagram_sources(targets, excluded_accounts=excluded)
+        report = assess(snapshot, NOW.isoformat(), now=NOW,
+                        expected_sources=required, collection_errors=errors)
+
+        self.assertEqual(set(snapshot), {("A", "Instagram")})
+        self.assertEqual(required, {("A", "Instagram")})
+        self.assertEqual(page_lookup.call_args_list, [mock.call("Page A")])
+        self.assertTrue(report["collection_complete"])
+        self.assertEqual(report["missing_sources"], [])
 
     def test_one_failed_instagram_account_suppresses_all_preview_candidates(self):
         targets = [("A", "Page A", "Instagram"), ("B", "Page B", "Instagram")]
