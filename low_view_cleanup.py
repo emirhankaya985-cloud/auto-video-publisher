@@ -108,7 +108,7 @@ def assess(snapshot, measured_at, *, now=None, excluded_accounts=EXCLUDED_ACCOUN
 
 
 def collect_instagram_snapshot(*, targets=None, get_page_info=None, snapshot_loader=None,
-                               include_pages=False):
+                               include_pages=False, excluded_accounts=EXCLUDED_ACCOUNTS):
     """Read only Instagram video views for each configured Meta account.
 
     Facebook, Threads and YouTube are intentionally not queried for this
@@ -121,8 +121,9 @@ def collect_instagram_snapshot(*, targets=None, get_page_info=None, snapshot_loa
         get_page_info = get_meta_page_info if get_page_info is None else get_page_info
         snapshot_loader = instagram_video_snapshot if snapshot_loader is None else snapshot_loader
     snapshot, errors, pages = {}, [], {}
+    excluded_accounts = set(excluded_accounts)
     for account, page_name, platform in targets:
-        if platform != "Instagram":
+        if platform != "Instagram" or account in excluded_accounts:
             continue
         key = (account, "Instagram")
         try:
@@ -268,6 +269,13 @@ def _delete_instagram_media(page, media_id):
     return True
 
 
+def expected_instagram_sources(targets, *, excluded_accounts=EXCLUDED_ACCOUNTS):
+    """Return only Instagram sources eligible for cleanup assessment."""
+    excluded_accounts = set(excluded_accounts)
+    return {(account, "Instagram") for account, _page, platform in targets
+            if platform == "Instagram" and account not in excluded_accounts}
+
+
 def main():
     # Reuse the existing account-bound, read-only Instagram collector only.
     from stats_reporter import META_TARGETS, TZ
@@ -275,15 +283,18 @@ def main():
     measured = datetime.now(TZ)
     delete_enabled = os.getenv("LOW_VIEW_DELETE_ENABLED", "false").strip().lower() == "true"
     if delete_enabled:
-        snapshot, errors, pages = collect_instagram_snapshot(include_pages=True)
+        snapshot, errors, pages = collect_instagram_snapshot(
+            include_pages=True, excluded_accounts=EXCLUDED_ACCOUNTS)
     else:
-        snapshot, errors = collect_instagram_snapshot()
+        snapshot, errors = collect_instagram_snapshot(
+            excluded_accounts=EXCLUDED_ACCOUNTS)
         pages = {}
-    required = {(account, "Instagram") for account, _page, platform in META_TARGETS
-                if platform == "Instagram"}
+    required = expected_instagram_sources(
+        META_TARGETS, excluded_accounts=EXCLUDED_ACCOUNTS)
     report = assess(snapshot, measured.isoformat(timespec="seconds"), now=measured,
                     expected_sources=required, collection_errors=errors)
     report["platform_scope"] = "Instagram only; Facebook, Threads and YouTube are excluded."
+    report["excluded_accounts"] = sorted(EXCLUDED_ACCOUNTS)
     report["excluded_platforms"] = {
         "Facebook": "out_of_scope; its view counters are not used for this Instagram preview",
         "Threads": "out_of_scope; no Threads content can become a candidate",
