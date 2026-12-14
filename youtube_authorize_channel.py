@@ -45,18 +45,23 @@ def verify_selected_channel(credentials, target, *, session_factory=AuthorizedSe
     return channel_id, title
 
 
-def authorize(target, *, base_dir=ROOT, renew=False):
+def authorize(target, *, base_dir=ROOT, renew=False, client_secrets_path=None):
     if target not in TARGETS:
         raise ValueError("YouTube kanalı geçersiz.")
     base_dir = Path(base_dir)
     dest = base_dir / TOKEN_PATHS[target]
-    client_path = base_dir / "client_secrets.json"
+    client_path = (Path(client_secrets_path) if client_secrets_path is not None
+                   else base_dir / "client_secrets.json")
     if dest.is_symlink():
         raise RuntimeError("Token yolu sembolik bağ; güvenli yenileme durduruldu.")
     if dest.exists() and renew is not True:
         raise FileExistsError("Bu kanalın OAuth token dosyası zaten mevcut; --renew gerekli.")
+    if client_path.is_symlink():
+        raise RuntimeError("OAuth istemci dosyası sembolik bağ; güvenli yenileme durduruldu.")
     if not client_path.is_file():
         raise FileNotFoundError("client_secrets.json yerel OAuth istemcisi bulunamadı.")
+    if client_path.stat().st_size == 0 or client_path.stat().st_size > 65536:
+        raise ValueError("OAuth istemci dosyası boyutu güvenli sınırın dışında.")
     flow = InstalledAppFlow.from_client_secrets_file(str(client_path), scopes=list(YOUTUBE_AUTH_SCOPES))
     credentials = flow.run_local_server(host="localhost", port=0, open_browser=True,
                                         access_type="offline", prompt="consent")
@@ -95,9 +100,12 @@ def main(argv=None):
     parser.add_argument("channel", choices=TOKEN_PATHS)
     parser.add_argument("--renew", action="store_true",
                         help="Refresh a local token only after fresh OAuth consent and exact channel verification")
+    parser.add_argument("--client-secrets-path", type=Path, default=None,
+                        help="Local Desktop OAuth client JSON path; its contents are never printed")
     args = parser.parse_args(argv)
     try:
-        authorize(args.channel, renew=args.renew)
+        authorize(args.channel, renew=args.renew,
+                  client_secrets_path=args.client_secrets_path)
     except Exception as exc:
         print(f"FAILED: {type(exc).__name__}. No upload was attempted.", file=sys.stderr)
         return 1
