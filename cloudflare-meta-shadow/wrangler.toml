@@ -1,0 +1,11 @@
+name = "avp-meta-independent-shadow"
+main = "index.mjs"
+compatibility_date = "2026-12-12"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["55 9,15,20 * * *"]
+
+[observability]
+enabled = true

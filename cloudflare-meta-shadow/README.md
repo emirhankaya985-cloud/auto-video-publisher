@@ -1,0 +1,5 @@
+# Independent Meta fallback shadow service
+
+This separate Cloudflare Worker runs at 12:55, 18:55 and 23:55 TRT. It reads only public GitHub run/job history; it does not publish, dispatch, require a secret, open an HTTP endpoint, or change current schedules. It logs inactive/missing-attempt candidates, not publication proof. Incomplete data always holds. The old broader Cloudflare worker remains disabled.
+
+Deploy from this directory to an authenticated Workers Free account only. Use `npx wrangler deploy --dry-run` first, then `npx wrangler deploy`, and verify the deployed script and three exact UTC times. Confirm actual observed cron logs before preparing any dispatch mode. Do not add a token or modify the existing production worker. Dispatch needs a separate review: immutable exact-route slot identity; one durable atomic claim; a repository-restricted credential in Worker Secrets; shared GitHub concurrency and provider receipt guards. A scheduler only backs up missing GitHub cron, not a GitHub runner outage.
