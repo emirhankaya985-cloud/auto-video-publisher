@@ -107,6 +107,8 @@ def save(path, value):
         # GitHub runners resume from verified IDs, not an in-memory counter.
         # Unordered Daily Laugh is deliberately excluded from serial cursor.
         from serial_publication_cursor import derive_serial_cursor
+        from archive_replay import capture_quarantine
+        capture_quarantine(value, os.getenv("GITHUB_RUN_ID"), include_unresolved=False)
         value["serial_cursor"] = derive_serial_cursor(value)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -1294,6 +1296,8 @@ def plan(audit=False):
     now = datetime.now(TR)
     day = now.date().isoformat()
     state = restore()
+    from archive_replay import UNORDERED, capture_quarantine, quarantined, read_only_identity_report
+    capture_quarantine(state, os.getenv("GITHUB_RUN_ID"))
     if not audit and os.getenv("ADAPTIVE_SCHEDULE_ENABLED", "false").lower() == "true":
         # Persist the first policy (including an empty fallback) for the day.
         # A late/re-run report must never move today's remaining publication slots.
@@ -1489,10 +1493,17 @@ def plan(audit=False):
         for platform, rows in histories.items():
             count = sum(route_clock(route, timestamp(row)).date() == clock.date() for row in rows)
             report.append(f"{platform}: published_today={count}, history_records={len(rows)}")
+            if route in UNORDERED:
+                report.append("READ ONLY IDENTITY: " + json.dumps(
+                    {"route": route, "platform": platform,
+                     **read_only_identity_report(state, route, platform, rows)}, sort_keys=True))
         # Match uncertain intents by the exact platform caption before deciding.
         for key, entry in state["entries"].items():
             if entry["route"] != route or entry["platform"] not in platforms:
                 continue
+            if route in UNORDERED and quarantined(state, key.split(":", 2)[-1],
+                                                  entry.get("source_sha256"), entry.get("visual_fingerprint")):
+                continue  # Preserve quarantine; never promote via caption matching.
             caption_hash = entry.get("caption_hash")
             # Fixed TXT repeats on every clip: caption is not a source identity.
             # Remote caption matching must NEVER convert its uncertain intent to done.
@@ -1714,6 +1725,9 @@ def plan(audit=False):
         blocked_platforms = set()
         planned_film_parts = set()
         for item in videos:
+            if route in UNORDERED and quarantined(state, item["id"]):
+                report.append("OWNER HOLD: source permanently quarantined; no automatic release.")
+                continue
             if source == "toonzone":
                 order = parse_order(Path(item["name"]).stem, "cartoon")
                 if order and order[0] >= 2 and not season2_approved:
@@ -2449,6 +2463,8 @@ def hold_unattempted_ordered_successor(item, state):
 def publish():
     scope = account_scope()
     state = json.loads(STATE.read_text())
+    from archive_replay import UNORDERED, capture_quarantine, quarantined, replay_visual_safe
+    capture_quarantine(state, os.getenv("GITHUB_RUN_ID"))
     plans = json.loads(PLAN.read_text())
     if os.getenv("TARLADAKI_IG_ONCE") == "true":
         from publisher_one_shot_gate import tarladaki_ig_window
@@ -2489,6 +2505,12 @@ def publish():
                          route=item.get("route"), video=item.get("name"), error=exc)
             continue
         if not item["platforms"]:
+            continue
+        if (item["route"] in UNORDERED or item.get("archive_replay")) and quarantined(state, item["id"]):
+            failures.append(item["page"] + ": permanent owner quarantine")
+            record_error("publication_preflight", "permanent_source_quarantine",
+                         route=item["route"], video=item["name"], safe_to_retry=False)
+            save(STATE, state)
             continue
         page = pages.get(item["page"])
         if page is None:
@@ -2567,6 +2589,20 @@ def publish():
                     source_fingerprint = (visual_fingerprint_stream_recovery(video)
                                           if item["route"] in {"tarladaki", "penguen", "gonle", "daily_laugh"}
                                           else visual_fingerprint(video))
+                digest = _source_sha256(video)
+                if ((item["route"] in UNORDERED and quarantined(state, item["id"], digest, source_fingerprint))
+                        or (unordered_replay and not all(replay_visual_safe(
+                            state, item["route"], p, str(item["id"]), digest, source_fingerprint)
+                            for p in item["platforms"]))):
+                    for p in item["platforms"]:
+                        state["entries"][f"{item['route']}:{p}:{item['id']}"].update(
+                            status="held", failure={"reason": "cycle_or_quarantine_identity_held",
+                                                    "external_post_attempted": False,
+                                                    "safe_to_repost": False})
+                    record_error("source_video", "cycle_or_quarantine_identity_held",
+                                 route=item["route"], video=item["name"], safe_to_retry=False)
+                    save(STATE, state)
+                    continue
                 if collision_required:
                     from archive_replay import distinct_caption_source, proof_still_bound
                     if any(
