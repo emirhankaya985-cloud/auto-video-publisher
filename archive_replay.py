@@ -304,7 +304,11 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
         # Each destination must have completed the entire original catalog.
         # A damaged/unknown source is not a completed video.
         if not all(_confirmed(rows[str(item["id"])], route, p, item, live,
-                              caption_key, remote_day) for item in videos):
+                              caption_key, remote_day)
+                   and not quarantined(state, item["id"],
+                                       rows[str(item["id"])].get("source_sha256"),
+                                       rows[str(item["id"])].get("visual_fingerprint"))
+                   for item in videos):
             continue
         cycle_key = f"{route}:{p}"
         cycle = cycles.get(cycle_key)
