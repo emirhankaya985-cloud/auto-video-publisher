@@ -29,7 +29,7 @@ OWNER_HOLD_IDS = frozenset({
 })
 
 
-def capture_quarantine(state, run_id=None):
+def capture_quarantine(state, run_id=None, *, include_unresolved=True):
     """Preserve old ambiguous attempts and explicit no-repost holds across platforms."""
     holds = state.setdefault("permanent_source_quarantine", {})
     if not isinstance(holds, dict):
@@ -42,8 +42,8 @@ def capture_quarantine(state, run_id=None):
             continue
         failure = row.get("failure")
         failure = failure if isinstance(failure, dict) else {}
-        ambiguous = (row.get("status") in {"intent", "uncertain"}
-                     and str(row.get("run_id") or "") != str(run_id or ""))
+        ambiguous = (include_unresolved and row.get("status") in {"intent", "uncertain"}
+                     and (not run_id or str(row.get("run_id") or "") != str(run_id)))
         held = (row.get("status") == "held" and failure.get("safe_to_repost") is False)
         if not (ambiguous or held or sep_id in OWNER_HOLD_IDS):
             continue
@@ -74,8 +74,18 @@ def quarantined(state, source_id, digest=None, fingerprint=None):
 
 def last_receipts(state, route, platform):
     """All possible most recent receipts; ambiguous order fails closed."""
-    rows = [row for row in receipts(state, route, platform)
-            if isinstance(row.get("day"), str)]
+    rows = [row for name in ("entries", "archive_replay_receipts")
+            for row in state.get(name, {}).values()
+            if isinstance(row, dict) and row.get("route") == route
+            and row.get("platform") == platform and row.get("status") == "done"]
+    # Missing or invalid publication dates make the latest content unknown.
+    from datetime import date
+    try:
+        if any(not isinstance(row.get("day"), str)
+               or date.fromisoformat(row["day"]).isoformat() != row["day"] for row in rows):
+            return []
+    except (ValueError, TypeError):
+        return []
     if not rows:
         return []
     day = max(row["day"] for row in rows)
@@ -96,7 +106,8 @@ def last_receipts(state, route, platform):
 
 def intervening_source(state, route, platform, source_id, digest):
     latest = last_receipts(state, route, platform)
-    return bool(latest) and all(row["source_id"] != source_id
+    return bool(latest) and all(strong_receipt(row, route, platform)
+                                and row["source_id"] != source_id
                                 and row["source_sha256"] != digest for row in latest)
 
 
@@ -105,7 +116,8 @@ def replay_visual_safe(state, route, platform, source_id, digest, fingerprint):
     latest = last_receipts(state, route, platform)
     return (not quarantined(state, source_id, digest, fingerprint)
             and valid_visual(fingerprint) and bool(latest)
-            and all(row["source_id"] != source_id and row["source_sha256"] != digest
+            and all(strong_receipt(row, route, platform)
+                    and row["source_id"] != source_id and row["source_sha256"] != digest
                     and valid_visual(row.get("visual_fingerprint"))
                     and not similar(fingerprint, row["visual_fingerprint"]) for row in latest))
 
@@ -190,7 +202,9 @@ def caption_collision_proof(state, route, platform, source_id, history, cap_hash
         identities = {(row["source_id"], row["source_sha256"]) for row in rows}
         if len(identities) != 1 or any(row["source_id"] == source_id for row in rows):
             return None
-        if not rows or not all(valid_visual(row.get("visual_fingerprint")) for row in rows):
+        if not rows or not all(valid_visual(row.get("visual_fingerprint"))
+                               and not quarantined(state, row["source_id"], row["source_sha256"],
+                                                   row["visual_fingerprint"]) for row in rows):
             return None
         row = rows[0]
         if any(other["visual_fingerprint"] != row["visual_fingerprint"] for other in rows):
@@ -253,6 +267,8 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
                    day, run_id, caption_key, remote_day, caption_loader=None):
     if route not in ROUTES or not run_id or not videos:
         return None
+    if route in UNORDERED and len(videos) < 2:
+        return None  # Another verified source must intervene before any repeat.
     entries = state["entries"]
     ids = [str(item["id"]) for item in videos]
     if len(set(ids)) != len(ids):
