@@ -386,7 +386,6 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
 def is_reserved_replay(item, state, run_id):
     if not item.get("archive_replay") or item.get("route") not in ROUTES or not run_id:
         return False
-    capture_quarantine(state, run_id)
     archive = state.get("archive_replay_receipts", {})
     if not item.get("platforms"):
         return False
