@@ -30,6 +30,13 @@ def receipts(state, route, platform):
 def replay_identity_safe(state, route, platform, source_id, digest, day, number):
     # A different ID with identical bytes is still a duplicate, even in a
     # later round. An exact ID can only repeat on another day/round.
+    for key, row in state.get("entries", {}).items():
+        if (isinstance(row, dict) and row.get("route") == route
+                and row.get("platform") == platform
+                and key != f"{route}:{platform}:{source_id}"
+                and row.get("status") in {"done", "intent", "uncertain", "held"}
+                and row.get("source_sha256") == digest):
+            return False
     for row in receipts(state, route, platform):
         same_id = row["source_id"] == source_id
         same_content = row["source_sha256"] == digest
@@ -58,7 +65,7 @@ def caption_collision_proof(state, route, platform, source_id, history, cap_hash
         return None
     proof = []
     for pid in sorted(set(matches)):
-        rows = [row for row in receipts(state, route, platform) if row["post_id"] == pid]
+        rows = [row for row in receipts(state, route, platform) if str(row["post_id"]) == pid]
         identities = {(row["source_id"], row["source_sha256"]) for row in rows}
         if len(identities) != 1 or any(row["source_id"] == source_id for row in rows):
             return None
@@ -71,6 +78,18 @@ def caption_collision_proof(state, route, platform, source_id, history, cap_hash
                       "source_sha256": row["source_sha256"],
                       "visual_fingerprint": row["visual_fingerprint"]})
     return proof
+
+
+def proof_still_bound(state, route, platform, proof):
+    if route not in UNORDERED or not isinstance(proof, list) or not proof:
+        return False
+    known = list(receipts(state, route, platform))
+    return all(isinstance(entry, dict) and any(
+        str(row["post_id"]) == entry.get("post_id")
+        and row["source_id"] == entry.get("source_id")
+        and row["source_sha256"] == entry.get("source_sha256")
+        and row.get("visual_fingerprint") == entry.get("visual_fingerprint")
+        for row in known) for entry in proof)
 
 
 def distinct_caption_source(proof, source_id, digest, fingerprint):
