@@ -1778,6 +1778,7 @@ def plan(audit=False):
             pending = []
             held = False
             skip_unproven_candidate = False
+            collision_proofs = {}
             for p in platforms:
                 if p in blocked_platforms:
                     continue
@@ -1847,7 +1848,21 @@ def plan(audit=False):
                         state["entries"][key] = duplicate
                         report.append(f"DUPLICATE VERIFIED: {item['name']} {p}; existing post_id={duplicate['post_id']}; no new upload.")
                         continue
-                if origin != "account-fixed-txt" and cap_hash in ambiguous_captions[p]:
+                # Only NEW unordered sources can use this exception. Every
+                # matching Meta ID must be bound to independently verified
+                # source bytes and visual evidence; the upload checks the new
+                # actual bytes against that evidence before any provider POST.
+                if (not existing and route in {"tarladaki", "penguen", "gonle", "daily_laugh"}
+                        and origin != "account-fixed-txt"
+                        and os.getenv("ADVANCED_DEDUPE_ENABLED", "false").lower() == "true"
+                        and (cap_hash in ambiguous_captions[p] or cap_hash in remote[p])):
+                    from archive_replay import caption_collision_proof
+                    proof = caption_collision_proof(state, route, p, str(item["id"]),
+                                                    histories[p], cap_hash, caption_key)
+                    if proof:
+                        collision_proofs[p] = proof
+                if (origin != "account-fixed-txt" and cap_hash in ambiguous_captions[p]
+                        and p not in collision_proofs):
                     if (source == "film" and
                             confirmed_existing_film_post_amid_caption_reuse(
                                 existing, route, p, histories[p])):
@@ -1886,7 +1901,8 @@ def plan(audit=False):
                         report.append("HELD: multiple Meta posts share the same caption; manual reconciliation required.")
                         held = True
                     continue
-                match = None if origin == "account-fixed-txt" else remote[p].get(cap_hash)
+                match = (None if origin == "account-fixed-txt" or p in collision_proofs
+                         else remote[p].get(cap_hash))
                 if (match and existing.get("status") in {"uncertain", "intent"}
                         and conflicting_done_post_source(
                             state["entries"], key, route, p, str(match.get("id") or ""))):
@@ -2115,6 +2131,9 @@ def plan(audit=False):
                               "Drive source in this run; no second Meta upload.")
                 continue
             selected = dict(item, route=route, page=page_name, platforms=pending, captions=captions, caption_source=origin)
+            if any(p in collision_proofs for p in pending):
+                selected["caption_collision_proofs"] = {p: collision_proofs[p] for p in pending
+                                                        if p in collision_proofs}
             if (route == "film" and item["name"] == "Bickin_Part_8.mp4"
                     and pending and all(
                         state["entries"].get(f"{route}:{p}:{item['id']}", {})
@@ -2178,6 +2197,8 @@ def plan(audit=False):
                         "day": clock.date().isoformat(), "run_id": os.environ["GITHUB_RUN_ID"],
                         "prepublish_retry_count": old_attempts,
                     }
+                    if p in collision_proofs:
+                        state["entries"][key]["caption_collision_proof"] = collision_proofs[p]
                     if isinstance(old_started, str):
                         state["entries"][key]["recovery_started_at_utc"] = old_started
                     if isinstance(old_deadline, str):
@@ -2536,11 +2557,39 @@ def publish():
                 replay = is_reserved_replay(item, state, os.getenv("GITHUB_RUN_ID", ""))
                 if item.get("archive_replay") and not replay:
                     raise RuntimeError("Archive replay reservation invalid")
-                if not replay and os.getenv("ADVANCED_DEDUPE_ENABLED", "false").lower() == "true":
+                unordered_replay = replay and item["route"] in {"tarladaki", "penguen", "gonle", "daily_laugh"}
+                collision_required = any(
+                    state["entries"][f"{item['route']}:{p}:{item['id']}"].get("caption_collision_proof") is not None
+                    or p in item.get("caption_collision_proofs", {}) for p in item["platforms"])
+                if (unordered_replay or collision_required
+                        or (not replay and os.getenv("ADVANCED_DEDUPE_ENABLED", "false").lower() == "true")):
                     from media_similarity import visual_fingerprint, visual_fingerprint_stream_recovery
                     source_fingerprint = (visual_fingerprint_stream_recovery(video)
                                           if item["route"] in {"tarladaki", "penguen", "gonle", "daily_laugh"}
                                           else visual_fingerprint(video))
+                if collision_required:
+                    from archive_replay import distinct_caption_source, proof_still_bound
+                    if any(
+                            (p in item.get("caption_collision_proofs", {}) or
+                             state["entries"][f"{item['route']}:{p}:{item['id']}"].get("caption_collision_proof") is not None)
+                            and not (
+                                item.get("caption_collision_proofs", {}).get(p) ==
+                                state["entries"][f"{item['route']}:{p}:{item['id']}"].get("caption_collision_proof")
+                                and proof_still_bound(state, item["route"], p,
+                                                      item["caption_collision_proofs"][p])
+                                and distinct_caption_source(item["caption_collision_proofs"][p],
+                                                            str(item["id"]), _source_sha256(video),
+                                                            source_fingerprint))
+                            for p in item["platforms"]):
+                        for p in item["platforms"]:
+                            state["entries"][f"{item['route']}:{p}:{item['id']}"].update(
+                                status="held", failure={"reason": "caption_collision_identity_unverified",
+                                                        "external_post_attempted": False,
+                                                        "safe_to_repost": False})
+                        record_error("source_video", "caption_collision_identity_unverified",
+                                     route=item["route"], video=item["name"], safe_to_retry=False)
+                        save(STATE, state)
+                        continue
                 from subtitle_pipeline import prepare_subtitles
                 video, subtitle_receipt = prepare_subtitles(
                     video, item["route"], ROOT / "subtitles" / item["route"] / item["id"])
