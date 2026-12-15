@@ -5,12 +5,95 @@ import re
 ROUTES = {"tarladaki", "penguen", "gonle", "daily_laugh", "film"}
 
 
+UNORDERED = ROUTES - {"film"}
+
+
+def strong_receipt(row, route, platform):
+    """Caption-only evidence never authorizes a new round or a caption exception."""
+    return (isinstance(row, dict) and row.get("status") == "done"
+            and row.get("route") == route and row.get("platform") == platform
+            and isinstance(row.get("source_id"), str) and bool(row["source_id"])
+            and re.fullmatch(r"[0-9a-f]{64}", str(row.get("source_sha256", ""))) is not None
+            and str(row.get("post_id") or "").isdecimal()
+            and row.get("reconciliation_proof") != "unique_platform_history_caption"
+            and (str(row.get("publication_run_id") or "").isdecimal()
+                 or row.get("proof") == "verified-afk-log"))
+
+
+def receipts(state, route, platform):
+    for collection in ("entries", "archive_replay_receipts"):
+        for row in state.get(collection, {}).values():
+            if strong_receipt(row, route, platform):
+                yield row
+
+
+def replay_identity_safe(state, route, platform, source_id, digest, day, number):
+    # A different ID with identical bytes is still a duplicate, even in a
+    # later round. An exact ID can only repeat on another day/round.
+    for row in receipts(state, route, platform):
+        same_id = row["source_id"] == source_id
+        same_content = row["source_sha256"] == digest
+        if same_id and not same_content or same_content and not same_id:
+            return False
+        if same_id and (row.get("day") == day or row.get("archive_replay_cycle", 1) == number):
+            return False
+    return True
+
+
+def valid_visual(fp):
+    return (isinstance(fp, dict) and fp.get("version") == 1
+            and type(fp.get("duration_ms")) is int and fp["duration_ms"] > 0
+            and isinstance(fp.get("frames"), list) and len(fp["frames"]) == 3
+            and all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{16}", v)
+                    for v in fp["frames"]))
+
+
+def caption_collision_proof(state, route, platform, source_id, history, cap_hash, caption_key):
+    """All matching provider IDs must map to independently verified other bytes."""
+    if route not in UNORDERED:
+        return None
+    matches = [str(row.get("id") or "") for row in history
+               if caption_key(row.get("description") or row.get("caption") or "") == cap_hash]
+    if not matches or any(not pid.isdecimal() for pid in matches):
+        return None
+    proof = []
+    for pid in sorted(set(matches)):
+        rows = [row for row in receipts(state, route, platform) if row["post_id"] == pid]
+        identities = {(row["source_id"], row["source_sha256"]) for row in rows}
+        if len(identities) != 1 or any(row["source_id"] == source_id for row in rows):
+            return None
+        if not rows or not all(valid_visual(row.get("visual_fingerprint")) for row in rows):
+            return None
+        row = rows[0]
+        if any(other["visual_fingerprint"] != row["visual_fingerprint"] for other in rows):
+            return None
+        proof.append({"post_id": pid, "source_id": row["source_id"],
+                      "source_sha256": row["source_sha256"],
+                      "visual_fingerprint": row["visual_fingerprint"]})
+    return proof
+
+
+def distinct_caption_source(proof, source_id, digest, fingerprint):
+    from media_similarity import similar
+    return (isinstance(proof, list) and bool(proof) and valid_visual(fingerprint)
+            and re.fullmatch(r"[0-9a-f]{64}", str(digest or "")) is not None
+            and all(isinstance(row, dict) and row.get("source_id") != source_id
+                    and str(row.get("post_id") or "").isdecimal()
+                    and re.fullmatch(r"[0-9a-f]{64}", str(row.get("source_sha256", "")))
+                    and row["source_sha256"] != digest
+                    and valid_visual(row.get("visual_fingerprint"))
+                    and not similar(fingerprint, row["visual_fingerprint"])
+                    for row in proof))
+
+
 def _confirmed(row, route, platform, item, live, caption_key, remote_day):
     pid = str(row.get("post_id") or "")
     if (row.get("status") != "done" or row.get("route") != route
             or row.get("platform") != platform or row.get("file") != item["name"]
             or not pid.isdecimal() or not isinstance(row.get("day"), str)):
         return False
+    if route in UNORDERED:
+        return strong_receipt(row, route, platform) and row["source_id"] == str(item["id"])
     # A persisted real upload/migration receipt remains valid even if the
     # low-view cleanup removed its remote post or history has rolled off.
     if row.get("publication_run_id") or row.get("proof") == "verified-afk-log":
@@ -78,6 +161,9 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
         row = rows[str(item["id"])]
         if row["day"] >= day:
             continue
+        if route in UNORDERED and not replay_identity_safe(
+                state, route, p, str(item["id"]), row["source_sha256"], day, number):
+            continue
         caption = row.get("publish_caption")
         if not isinstance(caption, str) or not caption.strip():
             receipt = live.get(str(row["post_id"]), {})
@@ -131,6 +217,15 @@ def is_reserved_replay(item, state, run_id):
         row = state["entries"].get(key, {})
         prior = archive.get(row.get("archive_replay_receipt"), {})
         cycle = state.get("archive_replay_cycles", {}).get(f"{item['route']}:{p}", {})
+        if item["route"] in UNORDERED:
+            if (not strong_receipt(prior, item["route"], p)
+                    or prior["source_id"] != str(item["id"])
+                    or row.get("source_id") != str(item["id"])
+                    or row.get("source_sha256") != prior["source_sha256"]
+                    or not replay_identity_safe(state, item["route"], p, str(item["id"]),
+                                                prior["source_sha256"], row.get("day"),
+                                                row.get("archive_replay_cycle"))):
+                return False
         if (row.get("archive_replay") is not True or row.get("run_id") != run_id
                 or row.get("status") != "intent" or prior.get("status") != "done"
                 or prior.get("route") != item["route"] or prior.get("platform") != p
