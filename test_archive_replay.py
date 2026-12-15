@@ -1,6 +1,7 @@
 import unittest
 from archive_replay import (reserve_replay, is_reserved_replay, caption_collision_proof,
-                            distinct_caption_source, proof_still_bound)
+                            distinct_caption_source, proof_still_bound, capture_quarantine,
+                            quarantined, replay_visual_safe, read_only_identity_report, OWNER_HOLD_IDS)
 
 
 class ArchiveReplayTests(unittest.TestCase):
@@ -14,7 +15,8 @@ class ArchiveReplayTests(unittest.TestCase):
                     route=route, platform=p, status="done", file=item["name"],
                     post_id=str(100+i*2+j), day="2026-01-01",
                     publication_run_id="99", publish_caption="caption", caption_hash="caption",
-                    source_id=item["id"], source_sha256=f"{i+1:064x}")
+                    source_id=item["id"], source_sha256=f"{i+1:064x}",
+                    published_at_utc=f"2026-01-01T{i//60:02d}:{i%60:02d}:00+00:00")
         self.history = {"facebook": [], "instagram": []}
 
     def reserve(self, day="2026-02-01", counts=None):
@@ -80,9 +82,11 @@ class ArchiveReplayTests(unittest.TestCase):
         self.assertEqual(self.reserve("2026-02-03")["id"], "0")
 
     def test_replay_same_day_and_modified_bytes_blocked(self):
-        self.make(count=1)
+        self.make(count=2)
         item = self.reserve()
         self.confirm(item, 1000)
+        second = self.reserve()
+        self.confirm(second, 1001)
         self.assertIsNone(self.reserve())
         next_item = self.reserve("2026-02-02")
         self.assertTrue(is_reserved_replay(next_item, self.state, "123"))
@@ -106,7 +110,7 @@ class ArchiveReplayTests(unittest.TestCase):
             self.assertEqual(self.state["entries"], before)
 
     def test_no_caption_only_replay(self):
-        self.make(count=1)
+        self.make(count=2)
         for row in self.state["entries"].values():
             row["reconciliation_proof"] = "unique_platform_history_caption"
         self.assertIsNone(self.reserve())
@@ -134,6 +138,53 @@ class ArchiveReplayTests(unittest.TestCase):
         self.assertIsNone(caption_collision_proof(*args))
         self.assertIsNone(caption_collision_proof(
             self.state, "film", "facebook", "new", history, "caption", lambda x: x))
+
+    def test_singleton_never_repeats_without_an_intervening_source(self):
+        self.make(count=1)
+        for day in ("2026-01-01", "2026-01-02", "2026-02-01", "2027-01-01"):
+            self.assertIsNone(self.reserve(day))
+
+    def test_persistent_hold_survives_resolution_and_other_platform(self):
+        self.make(count=2)
+        row = self.state["entries"]["tarladaki:instagram:0"]
+        row.update(status="uncertain", run_id="old")
+        capture_quarantine(self.state, "123")
+        row.update(status="done")
+        self.assertTrue(quarantined(self.state, "0"))
+        self.assertTrue(quarantined(self.state, "alias", f"{1:064x}"))
+        self.assertIsNone(self.reserve())
+        self.assertEqual(len(OWNER_HOLD_IDS), 15)
+        self.assertTrue(quarantined(self.state, next(iter(OWNER_HOLD_IDS))))
+
+    def test_current_intent_not_permanently_held(self):
+        self.make(count=2)
+        item = self.reserve()
+        capture_quarantine(self.state, "123")
+        self.assertFalse(quarantined(self.state, item["id"]))
+
+    def test_latest_fingerprint_and_missing_evidence(self):
+        self.make(count=2)
+        latest = self.state["entries"]["tarladaki:facebook:1"]
+        a = {"version": 1, "duration_ms": 12000, "frames": ["aaaaaaaaaaaaaaaa"] * 3}
+        b = {"version": 1, "duration_ms": 12000, "frames": ["5555555555555555"] * 3}
+        self.assertFalse(replay_visual_safe(self.state, "tarladaki", "facebook", "0", f"{1:064x}", b))
+        latest["visual_fingerprint"] = a
+        self.assertTrue(replay_visual_safe(self.state, "tarladaki", "facebook", "0", f"{1:064x}", b))
+        self.assertFalse(replay_visual_safe(self.state, "tarladaki", "facebook", "0", f"{1:064x}", a))
+        self.assertFalse(replay_visual_safe(self.state, "tarladaki", "facebook", "1", f"{2:064x}", b))
+
+    def test_legacy_audit_never_promotes_or_releases(self):
+        import copy
+        self.make(count=3)
+        self.state["entries"]["tarladaki:facebook:1"].pop("source_sha256")
+        self.state["entries"]["tarladaki:facebook:2"].update(status="held", failure={"safe_to_repost": False})
+        capture_quarantine(self.state, "123")
+        before = copy.deepcopy(self.state)
+        result = read_only_identity_report(self.state, "tarladaki", "facebook",
+                                           [{"id": "100"}, {"id": "102"}, {"id": "104"}])
+        self.assertEqual(result, {"strong_live": 1, "strong_archived_only": 0, "weak": 1, "quarantined": 1})
+        self.assertEqual(self.state, before)
+        self.assertIsNone(self.reserve())
 
 if __name__ == "__main__":
     unittest.main()
