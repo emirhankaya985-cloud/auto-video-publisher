@@ -58,14 +58,33 @@ def uncontested(api, run_id, route, target, now):
             return False
         if rid == run_id:
             continue
-        if row.get("status") != "completed":
+        status = row.get("status")
+        if status not in {"completed", "in_progress", "queued", "waiting", "requested", "pending"}:
             return False
         jobs = complete_list(api.get(f"/actions/runs/{rid}/jobs?filter=all&per_page=100"), "jobs")
         names = [j.get("name") for j in jobs]
-        if not names or not any(isinstance(n, str) and re.fullmatch(r"meta \([a-z_]+\)", n) for n in names):
+        if not names or any(not isinstance(n, str) for n in names):
             return False
-        if f"meta ({route})" in names:
+        matched = [re.fullmatch(r"meta \(([a-z_]+)\)", n) for n in names if n.startswith("meta ")]
+        known_routes = set(ROUTES) | {"film", "film_second", "toonzone"}
+        if not matched or any(m is None or m.group(1) not in known_routes for m in matched):
             return False
+        scopes = {m.group(1) for m in matched}
+        if route in scopes:
+            return False
+        if status != "completed":
+            # Only a first-attempt external dispatch with a server-generated
+            # exact single-route title and a matching job may be isolated.
+            # Unknown, old-version or multi-account active runs still hold.
+            title = re.fullmatch(r"AVP external_slot:([a-z_]+):([0-9]{10})", row.get("display_title") or "")
+            if (row.get("event") != "workflow_dispatch" or row.get("run_attempt") != 1
+                    or not title or title.group(1) not in ROUTES
+                    or scopes != {title.group(1)}
+                    or row.get("head_sha") != own[0].get("head_sha")
+                    or not re.fullmatch(r"[0-9a-f]{40}", row.get("head_sha") or "")
+                    or title.group(1) == route
+                    or {route, title.group(1)} == {"tarladaki", "penguen"}):
+                return False
     return True
 
 
