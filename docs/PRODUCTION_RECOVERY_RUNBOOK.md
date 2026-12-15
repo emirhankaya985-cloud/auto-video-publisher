@@ -937,3 +937,11 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 - Kanıt: [Tarladaki canlı iş 150631032391](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/48973984545/job/150631032391) birden fazla aynı caption, 684.mp4 için belirsiz IG intent ve sıfır yeni gönderi bildirdi. Bu log tek başına yeni uygun Facebook adayı bulunduğunu kanıtlamaz.
 - Düzeltme: Tam eşleşen pre-publish binary HTTP400 karantinası varsa aday iki platformda da atlanır. Gerçek belirsiz IG sonucu varsa Instagram bekler, aynı kaynak iki platformda atlanır, sonraki bağımsız Facebook adayları normal dedupe ve kota kapılarından geçer. Film/ToonZone seri korumaları değişmez; POST tekrarı veya geçmiş temizliği yok.
 - Test: İki mock senaryo `test_public_link_runtime.py`; CI ve yeni canlı gönderi kanıtı ayrı gereklidir.
+
+## 15 Aralık 2026 — Film kurtarma kontrolü ve zayıf açıklama uzlaştırması
+
+- [49541086019](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/49541086019): schedule, VIDEO_RECOVERY_ONLY=true, iki saatlik kurtarma penceresinde uygun kayıt yok, confirmed_new_posts=0. Bu bir normal yayın slotu değildir. Bickin Part 8 kopyası yerel karantinada; En Buyuk Saban 1–32 handoff korunur.
+- 17 eski kayıt: 9 uzaktan uzlaştırma gerektiriyor, 8 yerel görsel hold. Bu toplamlar tek tek içerik kimliği veya yayın doğrulaması değildir.
+- Kod incelemesi: iki eski planlama yolu, sabit olmayan tekil açıklama eşleşmesini kaynak baytları olmadan done yapabiliyordu. Aktif Meta arşiv rotalarında bu yol artık belirsiz kaydı korur. Sıradaki bağımsız kaynak mevcut bütün dedupe kapılarından geçer.
+- Owner 15 Dec: EXPIRED yeniden denemesi kapatılır; Part 17 exact owner defer, Part 8 karantinası, yayın pencereleri ve geçmiş kayıtlar korunur.
+- Regresyon: tekil açıklama, kaynak kanıtı yoksa post ID veya uzlaştırma kanıtı atamaz. CI ve gerçek zamanlanmış canlı yayın kabulü ayrı doğrulanmalıdır.

@@ -1518,6 +1518,9 @@ def plan(audit=False):
                 if route in {"film", "film_second"}:
                     report.append("HELD: Film caption candidate requires exact source evidence.")
                     continue
+                if route in UNORDERED:
+                    report.append("HELD: caption candidate requires exact source evidence; no receipt inferred.")
+                    continue
                 try:
                     confirmed_id, confirmed_day = history_publication_match(route, match)
                 except RuntimeError:
@@ -1938,6 +1941,10 @@ def plan(audit=False):
                                 report.append("HELD: unresolved Film source identity requires byte evidence.")
                                 held = True
                                 continue
+                            if route in UNORDERED:
+                                report.append("HELD: unresolved source identity requires byte evidence; no receipt inferred.")
+                                skip_unproven_candidate = True
+                                continue
                             state["entries"][key].update(
                                 status="done", post_id=confirmed_id, day=confirmed_day,
                                 reconciled_in_run_id=os.getenv("GITHUB_RUN_ID", ""),
@@ -1964,11 +1971,8 @@ def plan(audit=False):
                                 held = True
                     continue
                 if not audit:
-                    if authorize_exact_expired_recovery(route, p, item, existing, page, history_reconciled=True):
-                        report.append("RECOVERY: exact never-published Film container expired; one fresh upload reserved.")
-                    if authorize_film_part17_expired_recovery(
-                            route, p, item, existing, page, history_reconciled=True):
-                        report.append("RECOVERY: Film Part17 exact expired IG container; one bounded re-encoding reserved.")
+                    # Owner 15 Dec: EXPIRED containers are terminal; do not
+                    # reserve any new upload from the historic recovery paths.
                     bind_legacy_ig_container(route, p, item, existing, page)
                     if p == "instagram" and existing.get("status") == "uncertain":
                         live_container_status = refresh_pre_publish_container_status(
@@ -1979,6 +1983,15 @@ def plan(audit=False):
                                 f"READ ONLY: refreshed prior Instagram container status: "
                                 f"{live_container_status}."
                             )
+                if (p == "instagram" and route in UNORDERED | {"film"}
+                        and (existing.get("failure") or {}).get("container_status") == "EXPIRED"
+                        and existing.get("status") != "done"):
+                    report.append("HELD: EXPIRED container; preserve original intent, never retry.")
+                    if route in UNORDERED:
+                        skip_unproven_candidate = True
+                    else:
+                        held = True
+                    continue
                 # Historical compact IG uploads that failed *before*
                 # media_publish were incorrectly treated as uncertain forever.
                 # Reclassify only exact, persisted pre-publish HTTP400 evidence,
