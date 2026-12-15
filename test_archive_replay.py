@@ -1,7 +1,8 @@
 import unittest
 from archive_replay import (reserve_replay, is_reserved_replay, caption_collision_proof,
                             distinct_caption_source, proof_still_bound, capture_quarantine,
-                            quarantined, replay_visual_safe, read_only_identity_report, OWNER_HOLD_IDS)
+                            quarantined, replay_visual_safe, read_only_identity_report, OWNER_HOLD_IDS,
+                            live_replay_safe)
 
 
 class ArchiveReplayTests(unittest.TestCase):
@@ -28,7 +29,8 @@ class ArchiveReplayTests(unittest.TestCase):
         for p in item["platforms"]:
             row = self.state["entries"][f"{self.route}:{p}:{item['id']}"]
             row.update(status="done", post_id=str(n*10 + (p == "instagram")),
-                       publication_run_id="123")
+                       publication_run_id="123",
+                       published_at_utc=f"{row['day']}T{n//60%24:02d}:{n%60:02d}:00+00:00")
 
     def test_100_100_100(self):
         from datetime import date, timedelta
@@ -185,6 +187,32 @@ class ArchiveReplayTests(unittest.TestCase):
         self.assertEqual(result, {"strong_live": 1, "strong_archived_only": 0, "weak": 1, "quarantined": 1})
         self.assertEqual(self.state, before)
         self.assertIsNone(self.reserve())
+
+    def test_fresh_history_unknown_or_same_content_is_blocked(self):
+        self.make(count=2)
+        a = {"version": 1, "duration_ms": 12000, "frames": ["aaaaaaaaaaaaaaaa"] * 3}
+        b = {"version": 1, "duration_ms": 12000, "frames": ["5555555555555555"] * 3}
+        self.state["entries"]["tarladaki:facebook:1"]["visual_fingerprint"] = a
+        history = [{"id": "102", "day": "2026-01-01", "time": 1}]
+        def allowed():
+            return live_replay_safe(self.state, "tarladaki", "facebook", "0", f"{1:064x}", b,
+                                    history, "2026-02-01", lambda r: r["day"], lambda r: r["time"])
+        self.assertTrue(allowed())
+        history.append({"id": "999", "day": "2026-02-01", "time": 2})
+        self.assertFalse(allowed())
+        history[-1]["id"] = "100"
+        self.assertFalse(allowed())
+
+    def test_quarantine_survives_scoped_merge(self):
+        from merge_account_states import merge_account_states
+        self.make(count=2)
+        self.state["schema"] = 1
+        self.state["entries"]["tarladaki:instagram:0"].update(status="uncertain", run_id="old")
+        capture_quarantine(self.state, "123")
+        incoming = {"schema": 1, "entries": {}}
+        merged = merge_account_states(self.state, {"tarladaki": incoming})
+        self.assertTrue(quarantined(merged, "0"))
+        self.assertTrue(quarantined(merged, "alias", f"{1:064x}"))
 
 if __name__ == "__main__":
     unittest.main()
