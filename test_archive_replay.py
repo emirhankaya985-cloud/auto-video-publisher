@@ -214,5 +214,43 @@ class ArchiveReplayTests(unittest.TestCase):
         self.assertTrue(quarantined(merged, "0"))
         self.assertTrue(quarantined(merged, "alias", f"{1:064x}"))
 
+
+    def test_permanent_quarantine_excluded_not_counted_or_rearmed(self):
+        from copy import deepcopy
+        self.make(count=4)
+        for p in self.history:
+            self.state["entries"][f"tarladaki:{p}:0"].update(
+                status="held", failure={"safe_to_repost": False})
+        capture_quarantine(self.state, "123")
+        held = {p: deepcopy(self.state["entries"][f"tarladaki:{p}:0"])
+                for p in self.history}
+        for index, expected in enumerate(("1", "2", "3", "1", "2", "3")):
+            day = f"2026-02-{index+1:02d}"
+            item = self.reserve(day)
+            self.assertEqual(item["id"], expected)
+            self.assertTrue(is_reserved_replay(item, self.state, "123"))
+            for p in self.history:
+                cycle = self.state["archive_replay_cycles"][f"tarladaki:{p}"]
+                self.assertEqual(cycle["members"], ["1", "2", "3"])
+                self.assertEqual(cycle["number"], 2+index//3)
+                self.assertEqual(self.state["entries"][f"tarladaki:{p}:0"], held[p])
+            self.confirm(item, 1000+index)
+
+    def test_nonquarantined_missing_proof_still_blocks_replay(self):
+        self.make(count=4)
+        for p in self.history:
+            self.state["entries"][f"tarladaki:{p}:0"].update(
+                status="held", failure={"safe_to_repost": False})
+            self.state["entries"][f"tarladaki:{p}:1"].pop("source_sha256")
+        self.assertIsNone(self.reserve())
+
+    def test_permanent_quarantine_exclusion_cannot_create_singleton_replay(self):
+        self.make(count=3)
+        for p in self.history:
+            for i in ("0", "1"):
+                self.state["entries"][f"tarladaki:{p}:{i}"].update(
+                    status="held", failure={"safe_to_repost": False})
+        self.assertIsNone(self.reserve())
+
 if __name__ == "__main__":
     unittest.main()
