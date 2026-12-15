@@ -122,6 +122,32 @@ def replay_visual_safe(state, route, platform, source_id, digest, fingerprint):
                     and not similar(fingerprint, row["visual_fingerprint"]) for row in latest))
 
 
+def live_replay_safe(state, route, platform, source_id, digest, fingerprint,
+                     history, day, remote_day, remote_timestamp):
+    """Fresh provider GET: fail if today or the newest real post is unbound."""
+    from media_similarity import similar
+    if not history or not valid_visual(fingerprint):
+        return False
+    try:
+        times = [remote_timestamp(row) for row in history]
+        newest = max(times)
+        relevant = [row for row, when in zip(history, times)
+                    if when == newest or remote_day(row) == day]
+    except (ValueError, KeyError, RuntimeError, TypeError):
+        return False
+    known = list(receipts(state, route, platform))
+    for remote in relevant:
+        pid = str(remote.get("id") or "")
+        matches = [row for row in known if str(row["post_id"]) == pid]
+        if (not pid.isdecimal() or not matches
+                or any(row["source_id"] == source_id or row["source_sha256"] == digest
+                       or not valid_visual(row.get("visual_fingerprint"))
+                       or similar(fingerprint, row["visual_fingerprint"])
+                       for row in matches)):
+            return False
+    return bool(relevant)
+
+
 def read_only_identity_report(state, route, platform, history):
     """Count current exact provider IDs; never promote weak identity or release holds."""
     live = {str(row.get("id")) for row in history if str(row.get("id") or "").isdecimal()}
