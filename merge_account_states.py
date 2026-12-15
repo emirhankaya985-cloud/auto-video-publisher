@@ -47,6 +47,21 @@ def merge_account_states(base, account_states):
             for key, value in values.items():
                 if isinstance(key, str) and key.startswith(scope + ":"):
                     merged.setdefault(name, {})[key] = copy.deepcopy(value)
+        holds = incoming.get("permanent_source_quarantine", {})
+        if not isinstance(holds, dict):
+            raise ValueError("Invalid permanent quarantine")
+        if holds:
+            target = merged.setdefault("permanent_source_quarantine", {})
+            if not isinstance(target, dict):
+                raise ValueError("Invalid prior quarantine")
+            for key, hold in holds.items():
+                if not isinstance(key, str) or not isinstance(hold, dict):
+                    raise ValueError("Invalid quarantine record")
+                if key.startswith(scope + ":"):
+                    # Append-only. New scoped snapshots cannot erase prior holds.
+                    existing = target.setdefault(key, copy.deepcopy(hold))
+                    for field, value in hold.items():
+                        existing.setdefault(field, copy.deepcopy(value))
         alerts = incoming.get("queue_alert_days", {})
         if alerts:
             if not isinstance(alerts, dict):
