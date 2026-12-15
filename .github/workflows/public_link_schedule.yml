@@ -163,9 +163,8 @@ jobs:
       # Owner 10 Nov transition: Bickin 8 source duplicates archived Part 3.
       # Preserve all old intents/IDs; select only the complete next film.
       FILM_HANDOFF_TO_EN_BUYUK_SABAN: 'true'
-      # Owner 20 Nov repair: exact expired pre-publish container only; live GET,
-      # source hash, original intent and one-attempt guards remain mandatory.
-      FILM_PART17_EXPIRED_RECOVERY_ENABLED: 'true'
+      # Owner 15 Dec: Part 17 remains deferred; EXPIRED never re-arms an upload.
+      FILM_PART17_EXPIRED_RECOVERY_ENABLED: 'false'
       ENABLE_TOONZONE_ROUTES: ${{ vars.ENABLE_TOONZONE_ROUTES }}
       # Historical env kept for compatibility; owner-approved original PNG
       # is mandatory regardless of this value. Synthetic fallback is disabled.
