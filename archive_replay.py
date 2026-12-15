@@ -301,19 +301,25 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
         live = {str(r.get("id")): r for r in histories.get(p, [])}
         rows = {str(item["id"]): entries.get(f"{route}:{p}:{item['id']}", {})
                 for item in videos}
-        # Each destination must have completed the entire original catalog.
-        # A damaged/unknown source is not a completed video.
-        if not all(_confirmed(rows[str(item["id"])], route, p, item, live,
-                              caption_key, remote_day)
-                   and not quarantined(state, item["id"],
-                                       rows[str(item["id"])].get("source_sha256"),
-                                       rows[str(item["id"])].get("visual_fingerprint"))
-                   for item in videos):
+        # Owner-approved permanent no-repost sources are excluded, not
+        # counted as completed and never rearmed. Every other catalog member
+        # still needs exact original receipt proof. Unknown non-held sources
+        # therefore keep blocking replay, as do singleton eligible catalogs.
+        eligible = [
+            item for item in videos
+            if not quarantined(state, item["id"],
+                               rows[str(item["id"])].get("source_sha256"),
+                               rows[str(item["id"])].get("visual_fingerprint"))
+        ]
+        eligible_ids = [str(item["id"]) for item in eligible]
+        if len(eligible_ids) < 2 or not all(
+                _confirmed(rows[str(item["id"])], route, p, item, live,
+                           caption_key, remote_day) for item in eligible):
             continue
         cycle_key = f"{route}:{p}"
         cycle = cycles.get(cycle_key)
         if cycle is None:
-            cycle = {"number": 2, "members": ids, "seen": []}
+            cycle = {"number": 2, "members": eligible_ids, "seen": []}
         else:
             cycle = copy.deepcopy(cycle)
             if (type(cycle.get("number")) is not int or cycle["number"] < 2
@@ -322,17 +328,17 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
                 continue
         number = cycle["number"]
         prior_members = set(cycle["members"])
-        seen = set(cycle["seen"]) & set(ids)
+        seen = set(cycle["seen"]) & set(eligible_ids)
         # New items published normally join the current round, not a separate
         # catch-up round. Only confirmed replay rows advance existing members.
-        seen.update(i for i in ids if i not in prior_members
+        seen.update(i for i in eligible_ids if i not in prior_members
                     or rows[i].get("archive_replay_cycle") == number)
-        if seen == set(ids):
+        if seen == set(eligible_ids):
             number += 1
             seen.clear()
-        cycles[cycle_key] = {"number": number, "members": ids,
-                             "seen": [i for i in ids if i in seen]}
-        item = next(item for item in videos if str(item["id"]) not in seen)
+        cycles[cycle_key] = {"number": number, "members": eligible_ids,
+                             "seen": [i for i in eligible_ids if i in seen]}
+        item = next(item for item in eligible if str(item["id"]) not in seen)
         row = rows[str(item["id"])]
         if row["day"] >= day or quarantined(state, item["id"], row.get("source_sha256"),
                                             row.get("visual_fingerprint")):
