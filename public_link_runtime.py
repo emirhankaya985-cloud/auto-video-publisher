@@ -1296,7 +1296,7 @@ def plan(audit=False):
     now = datetime.now(TR)
     day = now.date().isoformat()
     state = restore()
-    from archive_replay import UNORDERED, capture_quarantine, quarantined, read_only_identity_report
+    from archive_replay import UNORDERED, OWNER_HOLD_IDS, capture_quarantine, read_only_identity_report
     capture_quarantine(state, os.getenv("GITHUB_RUN_ID"))
     if not audit and os.getenv("ADAPTIVE_SCHEDULE_ENABLED", "false").lower() == "true":
         # Persist the first policy (including an empty fallback) for the day.
@@ -1501,9 +1501,8 @@ def plan(audit=False):
         for key, entry in state["entries"].items():
             if entry["route"] != route or entry["platform"] not in platforms:
                 continue
-            if route in UNORDERED and quarantined(state, key.split(":", 2)[-1],
-                                                  entry.get("source_sha256"), entry.get("visual_fingerprint")):
-                continue  # Preserve quarantine; never promote via caption matching.
+            if route in UNORDERED and key.split(":", 2)[-1] in OWNER_HOLD_IDS:
+                continue  # Exact owner-held records remain untouched.
             caption_hash = entry.get("caption_hash")
             # Fixed TXT repeats on every clip: caption is not a source identity.
             # Remote caption matching must NEVER convert its uncertain intent to done.
@@ -1725,7 +1724,7 @@ def plan(audit=False):
         blocked_platforms = set()
         planned_film_parts = set()
         for item in videos:
-            if route in UNORDERED and quarantined(state, item["id"]):
+            if route in UNORDERED and str(item["id"]) in OWNER_HOLD_IDS:
                 report.append("OWNER HOLD: source permanently quarantined; no automatic release.")
                 continue
             if source == "toonzone":
@@ -2463,8 +2462,7 @@ def hold_unattempted_ordered_successor(item, state):
 def publish():
     scope = account_scope()
     state = json.loads(STATE.read_text())
-    from archive_replay import UNORDERED, capture_quarantine, quarantined, replay_visual_safe, live_replay_safe
-    capture_quarantine(state, os.getenv("GITHUB_RUN_ID"))
+    from archive_replay import UNORDERED, OWNER_HOLD_IDS, quarantined, replay_visual_safe, live_replay_safe
     plans = json.loads(PLAN.read_text())
     if os.getenv("TARLADAKI_IG_ONCE") == "true":
         from publisher_one_shot_gate import tarladaki_ig_window
@@ -2506,7 +2504,8 @@ def publish():
             continue
         if not item["platforms"]:
             continue
-        if (item["route"] in UNORDERED or item.get("archive_replay")) and quarantined(state, item["id"]):
+        if ((item["route"] in UNORDERED and str(item["id"]) in OWNER_HOLD_IDS)
+                or (item.get("archive_replay") and quarantined(state, item["id"]))):
             failures.append(item["page"] + ": permanent owner quarantine")
             record_error("publication_preflight", "permanent_source_quarantine",
                          route=item["route"], video=item["name"], safe_to_retry=False)
@@ -2590,7 +2589,7 @@ def publish():
                                           if item["route"] in {"tarladaki", "penguen", "gonle", "daily_laugh"}
                                           else visual_fingerprint(video))
                 digest = _source_sha256(video)
-                if ((item["route"] in UNORDERED and quarantined(state, item["id"], digest, source_fingerprint))
+                if ((item["route"] in UNORDERED and str(item["id"]) in OWNER_HOLD_IDS)
                         or (checked_replay and not all(replay_visual_safe(
                             state, item["route"], p, str(item["id"]), digest, source_fingerprint)
                             for p in item["platforms"]))):
