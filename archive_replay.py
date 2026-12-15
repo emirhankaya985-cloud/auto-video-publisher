@@ -107,6 +107,9 @@ def last_receipts(state, route, platform):
 def intervening_source(state, route, platform, source_id, digest):
     latest = last_receipts(state, route, platform)
     return bool(latest) and all(strong_receipt(row, route, platform)
+                                and not quarantined(state, row["source_id"],
+                                                    row["source_sha256"],
+                                                    row.get("visual_fingerprint"))
                                 and row["source_id"] != source_id
                                 and row["source_sha256"] != digest for row in latest)
 
