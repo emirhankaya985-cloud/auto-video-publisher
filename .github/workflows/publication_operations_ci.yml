@@ -2,6 +2,8 @@ name: Publication operations no-publish CI
 on:
   pull_request:
     paths:
+      - 'archive_replay.py'
+      - 'test_archive_replay.py'
       - 'publication_operations.py'
       - 'test_publication_operations.py'
       - 'content_stock.py'
@@ -22,4 +24,4 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - run: python -m unittest -v test_publication_operations.py test_content_features.py test_operational_enhancements.py
+      - run: python -m unittest -v test_publication_operations.py test_content_features.py test_operational_enhancements.py test_archive_replay.py
