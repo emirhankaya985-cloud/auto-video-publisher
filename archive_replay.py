@@ -8,6 +8,127 @@ ROUTES = {"tarladaki", "penguen", "gonle", "daily_laugh", "film"}
 UNORDERED = ROUTES - {"film"}
 
 
+# Permanent baseline from 49484288566's incident report and state artifact.
+# The 24 platform rows represent these exact source IDs. No automatic removal.
+OWNER_HOLD_IDS = frozenset({
+    "1Zn8kYmexuUe3z1EKLtCrKFCwj4qVnIa2",
+    "1GwnMxUQHRTQw_Q5s0VGHjiUARYa91FHx",
+    "1gHlBKdHEo9_RcN1Hi1oGWxhOpRPBXetZ",
+    "1sbIQSCuZmssaUq3qJyeRYOCe4SYOjmPw",
+    "16LnxBnKA-Zk4utrGU5yudGhAAMfOnQIO",
+    "1fuH0A0jy6sfxeZPwEUl9Kwg7r8cXW_RF",
+    "1vLtm3vSZb215jcedyBiKPqAV3eax4weg",
+    "19PKFzVKw9hQeIKmSyiQW39wjmuTuzh7U",
+    "1lNTPnURctbb6OFJqmL-u57pzXHsM0UUG",
+    "1UYTEnk4NuB4qaIhD8PckvJs0VC0fYwQG",
+    "1z05O06g4GCrV5GbSTA9hNmM9595f3dbk",
+    "1diow8JXhvGOXpNjEtQLBUOYEQSYLmjO5",
+    "1kCctNiyactmgQYVe8CiEl2Yi4ID54AS-",
+    "1QES8SKz2jTSvZF7QtnTzRUGiKEAsMcdK",
+    "1xPX5gVpmX5UCO3unim5L-iYE2PYIdkql",
+})
+
+
+def capture_quarantine(state, run_id=None):
+    """Preserve old ambiguous attempts and explicit no-repost holds across platforms."""
+    holds = state.setdefault("permanent_source_quarantine", {})
+    if not isinstance(holds, dict):
+        raise ValueError("Invalid persistent quarantine")
+    for key, row in state["entries"].items():
+        if not isinstance(row, dict) or not isinstance(key, str):
+            continue
+        route, platform, sep_id = (key.split(":", 2) + ["", ""])[:3]
+        if route not in ROUTES | {"film_second"} or platform not in {"facebook", "instagram"} or not sep_id:
+            continue
+        failure = row.get("failure")
+        failure = failure if isinstance(failure, dict) else {}
+        ambiguous = (row.get("status") in {"intent", "uncertain"}
+                     and str(row.get("run_id") or "") != str(run_id or ""))
+        held = (row.get("status") == "held" and failure.get("safe_to_repost") is False)
+        if not (ambiguous or held or sep_id in OWNER_HOLD_IDS):
+            continue
+        # Append-only evidence; a later done row cannot erase this hold.
+        hold = holds.setdefault(key, {"source_id": sep_id, "route": route, "platform": platform,
+                                      "origin_run_id": str(row.get("run_id") or ""),
+                                      "reason": "unresolved" if ambiguous else "owner_review_required"})
+        digest = row.get("source_sha256")
+        if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+            hold.setdefault("source_sha256", digest)
+        if valid_visual(row.get("visual_fingerprint")):
+            hold.setdefault("visual_fingerprint", copy.deepcopy(row["visual_fingerprint"]))
+    return holds
+
+
+def quarantined(state, source_id, digest=None, fingerprint=None):
+    from media_similarity import similar
+    if str(source_id) in OWNER_HOLD_IDS:
+        return True
+    holds = state.get("permanent_source_quarantine", {})
+    if not isinstance(holds, dict):
+        return True
+    return any(not isinstance(row, dict) or str(row.get("source_id")) == str(source_id)
+               or (digest is not None and row.get("source_sha256") == digest)
+               or (fingerprint is not None and similar(fingerprint, row.get("visual_fingerprint")))
+               for row in holds.values())
+
+
+def last_receipts(state, route, platform):
+    """All possible most recent receipts; ambiguous order fails closed."""
+    rows = [row for row in receipts(state, route, platform)
+            if isinstance(row.get("day"), str)]
+    if not rows:
+        return []
+    day = max(row["day"] for row in rows)
+    latest = [row for row in rows if row["day"] == day]
+    # If all timestamps are independently recorded, choose the latest time.
+    if all(isinstance(row.get("published_at_utc"), str) for row in latest):
+        from datetime import datetime
+        try:
+            times = [datetime.fromisoformat(row["published_at_utc"].replace("Z", "+00:00"))
+                     for row in latest]
+            if all(t.tzinfo is not None for t in times):
+                newest = max(times)
+                latest = [row for row, t in zip(latest, times) if t == newest]
+        except (ValueError, TypeError):
+            pass
+    return latest
+
+
+def intervening_source(state, route, platform, source_id, digest):
+    latest = last_receipts(state, route, platform)
+    return bool(latest) and all(row["source_id"] != source_id
+                                and row["source_sha256"] != digest for row in latest)
+
+
+def replay_visual_safe(state, route, platform, source_id, digest, fingerprint):
+    from media_similarity import similar
+    latest = last_receipts(state, route, platform)
+    return (not quarantined(state, source_id, digest, fingerprint)
+            and valid_visual(fingerprint) and bool(latest)
+            and all(row["source_id"] != source_id and row["source_sha256"] != digest
+                    and valid_visual(row.get("visual_fingerprint"))
+                    and not similar(fingerprint, row["visual_fingerprint"]) for row in latest))
+
+
+def read_only_identity_report(state, route, platform, history):
+    """Count current exact provider IDs; never promote weak identity or release holds."""
+    live = {str(row.get("id")) for row in history if str(row.get("id") or "").isdecimal()}
+    result = {"strong_live": 0, "strong_archived_only": 0, "weak": 0, "quarantined": 0}
+    for key, row in state["entries"].items():
+        if row.get("route") != route or row.get("platform") != platform:
+            continue
+        source_id = key.split(":", 2)[-1]
+        if quarantined(state, source_id, row.get("source_sha256"), row.get("visual_fingerprint")):
+            result["quarantined"] += 1
+        elif not strong_receipt(row, route, platform) or row["source_id"] != source_id:
+            result["weak"] += 1
+        elif str(row["post_id"]) in live:
+            result["strong_live"] += 1
+        else:
+            result["strong_archived_only"] += 1
+    return result
+
+
 def strong_receipt(row, route, platform):
     """Caption-only evidence never authorizes a new round or a caption exception."""
     return (isinstance(row, dict) and row.get("status") == "done"
@@ -178,10 +299,13 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
                              "seen": [i for i in ids if i in seen]}
         item = next(item for item in videos if str(item["id"]) not in seen)
         row = rows[str(item["id"])]
-        if row["day"] >= day:
+        if row["day"] >= day or quarantined(state, item["id"], row.get("source_sha256"),
+                                            row.get("visual_fingerprint")):
             continue
-        if route in UNORDERED and not replay_identity_safe(
-                state, route, p, str(item["id"]), row["source_sha256"], day, number):
+        if route in UNORDERED and (not intervening_source(state, route, p, str(item["id"]),
+                                                            row["source_sha256"])
+                or not replay_identity_safe(state, route, p, str(item["id"]),
+                                            row["source_sha256"], day, number)):
             continue
         caption = row.get("publish_caption")
         if not isinstance(caption, str) or not caption.strip():
@@ -236,11 +360,14 @@ def is_reserved_replay(item, state, run_id):
         row = state["entries"].get(key, {})
         prior = archive.get(row.get("archive_replay_receipt"), {})
         cycle = state.get("archive_replay_cycles", {}).get(f"{item['route']}:{p}", {})
+        if quarantined(state, item["id"], prior.get("source_sha256"), prior.get("visual_fingerprint")):
+            return False
         if item["route"] in UNORDERED:
             if (not strong_receipt(prior, item["route"], p)
                     or prior["source_id"] != str(item["id"])
                     or row.get("source_id") != str(item["id"])
                     or row.get("source_sha256") != prior["source_sha256"]
+                    or not intervening_source(state, item["route"], p, str(item["id"]), prior["source_sha256"])
                     or not replay_identity_safe(state, item["route"], p, str(item["id"]),
                                                 prior["source_sha256"], row.get("day"),
                                                 row.get("archive_replay_cycle"))):
