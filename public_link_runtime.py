@@ -2463,7 +2463,7 @@ def hold_unattempted_ordered_successor(item, state):
 def publish():
     scope = account_scope()
     state = json.loads(STATE.read_text())
-    from archive_replay import UNORDERED, capture_quarantine, quarantined, replay_visual_safe
+    from archive_replay import UNORDERED, capture_quarantine, quarantined, replay_visual_safe, live_replay_safe
     capture_quarantine(state, os.getenv("GITHUB_RUN_ID"))
     plans = json.loads(PLAN.read_text())
     if os.getenv("TARLADAKI_IG_ONCE") == "true":
@@ -2579,11 +2579,11 @@ def publish():
                 replay = is_reserved_replay(item, state, os.getenv("GITHUB_RUN_ID", ""))
                 if item.get("archive_replay") and not replay:
                     raise RuntimeError("Archive replay reservation invalid")
-                unordered_replay = replay and item["route"] in {"tarladaki", "penguen", "gonle", "daily_laugh"}
+                checked_replay = replay  # normal Film publication remains unchanged
                 collision_required = any(
                     state["entries"][f"{item['route']}:{p}:{item['id']}"].get("caption_collision_proof") is not None
                     or p in item.get("caption_collision_proofs", {}) for p in item["platforms"])
-                if (unordered_replay or collision_required
+                if (checked_replay or collision_required
                         or (not replay and os.getenv("ADVANCED_DEDUPE_ENABLED", "false").lower() == "true")):
                     from media_similarity import visual_fingerprint, visual_fingerprint_stream_recovery
                     source_fingerprint = (visual_fingerprint_stream_recovery(video)
@@ -2591,7 +2591,7 @@ def publish():
                                           else visual_fingerprint(video))
                 digest = _source_sha256(video)
                 if ((item["route"] in UNORDERED and quarantined(state, item["id"], digest, source_fingerprint))
-                        or (unordered_replay and not all(replay_visual_safe(
+                        or (checked_replay and not all(replay_visual_safe(
                             state, item["route"], p, str(item["id"]), digest, source_fingerprint)
                             for p in item["platforms"]))):
                     for p in item["platforms"]:
@@ -2603,6 +2603,28 @@ def publish():
                                  route=item["route"], video=item["name"], safe_to_retry=False)
                     save(STATE, state)
                     continue
+                if checked_replay:
+                    # Use fresh GET evidence; no extra POSTs or retry attempts.
+                    # A stale plan or an externally posted, unknown latest
+                    # video is not sufficient evidence for another round.
+                    route = item["route"]
+                    actual_day = route_clock(route, datetime.now(TR)).date().isoformat()
+                    allowed = all(
+                        state["entries"][f"{route}:{p}:{item['id']}"].get("day") == actual_day
+                        and live_replay_safe(state, route, p, str(item["id"]), digest,
+                                             source_fingerprint, graph_rows(page, p), actual_day,
+                                             lambda row: publication_day(route, row), timestamp)
+                        for p in item["platforms"])
+                    if not allowed:
+                        for p in item["platforms"]:
+                            state["entries"][f"{route}:{p}:{item['id']}"].update(
+                                status="held", failure={"reason": "live_replay_evidence_unverified",
+                                                        "external_post_attempted": False,
+                                                        "safe_to_repost": False})
+                        record_error("source_video", "live_replay_evidence_unverified",
+                                     route=route, video=item["name"], safe_to_retry=False)
+                        save(STATE, state)
+                        continue
                 if collision_required:
                     from archive_replay import distinct_caption_source, proof_still_bound
                     if any(
