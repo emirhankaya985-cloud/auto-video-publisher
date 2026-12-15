@@ -246,29 +246,18 @@ def _confirmed(row, route, platform, item, live, caption_key, remote_day):
             or row.get("platform") != platform or row.get("file") != item["name"]
             or not pid.isdecimal() or not isinstance(row.get("day"), str)):
         return False
-    if route in UNORDERED:
-        return strong_receipt(row, route, platform) and row["source_id"] == str(item["id"])
-    # A persisted real upload/migration receipt remains valid even if the
-    # low-view cleanup removed its remote post or history has rolled off.
-    if row.get("publication_run_id") or row.get("proof") == "verified-afk-log":
-        return True
-    receipt = live.get(pid)
-    if not receipt or row.get("reconciliation_proof") == "unique_platform_history_caption":
-        return False
-    try:
-        remote_caption = receipt.get("description") or receipt.get("caption") or ""
-        return (remote_day(receipt) == row["day"]
-                and caption_key(remote_caption) == row.get("caption_hash"))
-    except (ValueError, TypeError, RuntimeError, KeyError):
-        return False
+    # The stricter proof is only for archive replays, including ordered Film.
+    # Normal Film sequence planning and recovery are not changed.
+    return strong_receipt(row, route, platform) and row["source_id"] == str(item["id"])
 
 
 def reserve_replay(state, route, page, videos, platforms, counts, due, histories,
                    day, run_id, caption_key, remote_day, caption_loader=None):
     if route not in ROUTES or not run_id or not videos:
         return None
-    if route in UNORDERED and len(videos) < 2:
+    if len(videos) < 2:
         return None  # Another verified source must intervene before any repeat.
+    capture_quarantine(state, run_id)
     entries = state["entries"]
     ids = [str(item["id"]) for item in videos]
     if len(set(ids)) != len(ids):
@@ -318,8 +307,7 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
         if row["day"] >= day or quarantined(state, item["id"], row.get("source_sha256"),
                                             row.get("visual_fingerprint")):
             continue
-        if route in UNORDERED and (not intervening_source(state, route, p, str(item["id"]),
-                                                            row["source_sha256"])
+        if (not intervening_source(state, route, p, str(item["id"]), row["source_sha256"])
                 or not replay_identity_safe(state, route, p, str(item["id"]),
                                             row["source_sha256"], day, number)):
             continue
@@ -368,6 +356,7 @@ def reserve_replay(state, route, page, videos, platforms, counts, due, histories
 def is_reserved_replay(item, state, run_id):
     if not item.get("archive_replay") or item.get("route") not in ROUTES or not run_id:
         return False
+    capture_quarantine(state, run_id)
     archive = state.get("archive_replay_receipts", {})
     if not item.get("platforms"):
         return False
@@ -378,16 +367,15 @@ def is_reserved_replay(item, state, run_id):
         cycle = state.get("archive_replay_cycles", {}).get(f"{item['route']}:{p}", {})
         if quarantined(state, item["id"], prior.get("source_sha256"), prior.get("visual_fingerprint")):
             return False
-        if item["route"] in UNORDERED:
-            if (not strong_receipt(prior, item["route"], p)
-                    or prior["source_id"] != str(item["id"])
-                    or row.get("source_id") != str(item["id"])
-                    or row.get("source_sha256") != prior["source_sha256"]
-                    or not intervening_source(state, item["route"], p, str(item["id"]), prior["source_sha256"])
-                    or not replay_identity_safe(state, item["route"], p, str(item["id"]),
-                                                prior["source_sha256"], row.get("day"),
-                                                row.get("archive_replay_cycle"))):
-                return False
+        if (not strong_receipt(prior, item["route"], p)
+                or prior["source_id"] != str(item["id"])
+                or row.get("source_id") != str(item["id"])
+                or row.get("source_sha256") != prior["source_sha256"]
+                or not intervening_source(state, item["route"], p, str(item["id"]), prior["source_sha256"])
+                or not replay_identity_safe(state, item["route"], p, str(item["id"]),
+                                            prior["source_sha256"], row.get("day"),
+                                            row.get("archive_replay_cycle"))):
+            return False
         if (row.get("archive_replay") is not True or row.get("run_id") != run_id
                 or row.get("status") != "intent" or prior.get("status") != "done"
                 or prior.get("route") != item["route"] or prior.get("platform") != p
