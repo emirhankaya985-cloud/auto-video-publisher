@@ -1,4 +1,5 @@
 name: Public link Meta automation
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'external_slot' && format('AVP external_slot:{0}:{1}', inputs.account_scope, inputs.external_slot_epoch) || 'Public link Meta automation' }}
 
 on:
   # Exact marker commit automatically runs a read-only audit; NEVER a publish.
