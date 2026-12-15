@@ -212,3 +212,59 @@ jobs:
           safeprint({"drive":drive,"neon":neon,"dashboard":dashboard_diag(),"meta_readonly":meta,
                      "provider_post_requests":0,"drive_writes":0,"database_writes":0})
           PY
+      - name: Apply the production Penguen fingerprint to 579.mp4 (read only)
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import hashlib,json,tempfile
+          from pathlib import Path
+          import gdown
+          from media_similarity import visual_fingerprint_stream_recovery
+          folder="11zbrunHoiTZyJ8JDsj99ascO66mmCj-M"
+          items=gdown.download_folder(id=folder,skip_download=True,quiet=True,use_cookies=False,timeout=40) or []
+          matches=[x for x in items if Path(x.path).name.casefold()=="579.mp4" and len(Path(x.path).parts)==1]
+          result={"matches":len(matches),"fingerprint_valid":False,"provider_post_requests":0}
+          if len(matches)==1:
+              item=matches[0]
+              bucket=int(hashlib.sha256(str(item.id).encode()).hexdigest(),16)%2
+              result["route_assignment"]="penguen" if bucket==1 else "tarladaki"
+              with tempfile.TemporaryDirectory() as td:
+                  target=Path(td)/"579.mp4"
+                  fetched=gdown.download(id=item.id,output=str(target),quiet=True)
+                  if fetched and target.exists():
+                      fp=visual_fingerprint_stream_recovery(target)
+                      result.update({"download":"ok","bytes":target.stat().st_size,
+                          "sha256":hashlib.sha256(target.read_bytes()).hexdigest(),
+                          "fingerprint_valid":True,"video_duration_ms":fp["duration_ms"],
+                          "frame_count":len(fp["frames"])})
+                  else:result["download"]="failed"
+          print(json.dumps(result,sort_keys=True))
+          PY
+      - name: Read-only current publisher plan for Tarladaki
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          PUBLISH_ACCOUNT_SCOPE: tarladaki
+        run: python public_link_runtime.py audit
+      - name: Read-only current publisher plan for Penguen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          PUBLISH_ACCOUNT_SCOPE: penguen
+        run: python public_link_runtime.py audit
+      - name: Read-only current publisher plan for Film
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          PUBLISH_ACCOUNT_SCOPE: film
+        run: python public_link_runtime.py audit
