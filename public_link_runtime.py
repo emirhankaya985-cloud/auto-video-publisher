@@ -1515,7 +1515,10 @@ def plan(audit=False):
             if entry["status"] != "done" and match:
                 # A Film caption match is not proof of which Drive source was
                 # posted. Keep old intents unresolved until exact source proof.
-                if route in UNORDERED or route in {"film", "film_second"}:
+                if route in {"film", "film_second"}:
+                    report.append("HELD: Film caption candidate requires exact source evidence.")
+                    continue
+                if route in UNORDERED:
                     report.append("HELD: caption candidate requires exact source evidence; no receipt inferred.")
                     continue
                 try:
@@ -1934,12 +1937,13 @@ def plan(audit=False):
                             held = True
                             continue
                         if existing and existing.get("status") in {"intent", "uncertain"}:
-                            if route in UNORDERED or route in {"film", "film_second"}:
+                            if route in {"film", "film_second"}:
+                                report.append("HELD: unresolved Film source identity requires byte evidence.")
+                                held = True
+                                continue
+                            if route in UNORDERED:
                                 report.append("HELD: unresolved source identity requires byte evidence; no receipt inferred.")
-                                if route in UNORDERED:
-                                    skip_unproven_candidate = True
-                                else:
-                                    held = True
+                                skip_unproven_candidate = True
                                 continue
                             state["entries"][key].update(
                                 status="done", post_id=confirmed_id, day=confirmed_day,
