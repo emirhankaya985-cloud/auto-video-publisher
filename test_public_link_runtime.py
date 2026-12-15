@@ -1691,7 +1691,7 @@ class LinkRuntimeSafety(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "kimliği"):
             runtime.history_publication_match("film", {"id": "", "timestamp": "2026-10-24T00:30:00Z"})
 
-    def test_plan_reconciles_only_unique_confirmed_post_preserving_original_run(self):
+    def test_plan_unique_caption_without_source_proof_preserves_original_intent(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             original = {"schema": 1, "episode_days": {}, "entries": {
@@ -1720,11 +1720,12 @@ class LinkRuntimeSafety(unittest.TestCase):
                     patch.object(runtime, "target_count", return_value=0):
                 runtime.plan()
             reconciled = json.loads((root / "state.json").read_text())["entries"]["daily_laugh:facebook:video-old"]
-            self.assertEqual(reconciled["day"], "2026-10-23")
-            self.assertEqual(reconciled["post_id"], "123456")
+            self.assertEqual(reconciled["day"], "2026-10-24")
+            self.assertEqual(reconciled["status"], "uncertain")
             self.assertEqual(reconciled["run_id"], "111")
-            self.assertEqual(reconciled["reconciled_in_run_id"], "222")
-            self.assertEqual(reconciled["reconciliation_proof"], "unique_platform_history_caption")
+            self.assertNotIn("post_id", reconciled)
+            self.assertNotIn("reconciled_in_run_id", reconciled)
+            self.assertNotIn("reconciliation_proof", reconciled)
             self.assertEqual(json.loads((root / "plan.json").read_text()), [])
 
     def test_plan_multiple_caption_matches_never_marks_uncertain_as_done(self):
