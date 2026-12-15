@@ -48,17 +48,21 @@ class IsolatedAccountTests(unittest.TestCase):
 
     def test_noon_backup_only_targets_tarladaki_and_keeps_other_channels_quiet(self):
         workflow = (Path(__file__).parent / ".github/workflows/public_link_schedule.yml").read_text()
-        self.assertIn("- cron: '43 9 * 1-12 *'", workflow)
-        self.assertIn("""github.event.schedule == '43 9 * 1-12 *' && '["tarladaki"]'""", workflow)
+        self.assertIn("- cron: '48 9 * 1-12 *'", workflow)
+        self.assertIn("""github.event.schedule == '48 9 * 1-12 *' && '["tarladaki"]'""", workflow)
         backfill = workflow.split("AUTO_BACKFILL_ENABLED:", 1)[1].split(
             "# Only User token", 1)[0]
-        self.assertIn("github.event.schedule != '43 9 * 1-12 *'", backfill)
+        self.assertIn("github.event.schedule != '48 9 * 1-12 *'", backfill)
         self.assertIn("check missed normal Tarladaki noon slot", backfill)
         buffer_job = workflow.split("\n  buffer-x:", 1)[1].split("    needs:", 1)[0]
-        self.assertIn("github.event.schedule != '43 9 * 1-12 *'", buffer_job)
+        self.assertIn("github.event.schedule != '48 9 * 1-12 *'", buffer_job)
         self.assertEqual(workflow.count("env.QUIET_NOON_BACKUP != 'true'"), 2)
         self.assertIn('10#$turkey_time < 1243 || 10#$turkey_time >= 1320', workflow)
         self.assertIn("'mode=audit' 'publish_allowed=false'", workflow)
+        self.assertIn('GITHUB_RUN_ATTEMPT:-0', workflow)
+        self.assertNotIn("- cron: '43 9 * 1-12 *'", workflow)
+        self.assertEqual(workflow.count('48 9 * 1-12 *'), 5)
+        self.assertTrue(1243 <= 1248 < 1320)
 
     def test_invalid_scope_fails_closed(self):
         with patch.dict("os.environ", {"PUBLISH_ACCOUNT_SCOPE": "unknown"}):
