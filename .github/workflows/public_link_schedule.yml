@@ -33,7 +33,7 @@ on:
     - cron: '7 1,2,13,14,16,17,19,20,22,23 * 1-12 *'
     # One extra attempt for the already-enabled normal routes. Normal route
     # gating, provider receipts and per-account quotas still apply.
-    - cron: '43 9 * 1-12 *'                # Tarladaki noon slot backup, 12:43 TRT
+    - cron: '48 9 * 1-12 *'                # Tarladaki noon slot backup, 12:48 TRT (inside unchanged 12:43-13:20 gate)
     - cron: '43 15 * 1-12 *'               # Gönle 18:43 TRT
     - cron: '43 20 * 1-12 *'               # Daily Laugh 15:43/16:43 New York
     - cron: '*/15 * * * *'                # Ordered-video 400 recovery for Film only
@@ -94,7 +94,7 @@ jobs:
             github.event.schedule == '37 6,9,12,15,18 * 1-12 *' && '["penguen","gonle"]' ||
             github.event.schedule == '7 7,9,11,13,15 * 1-12 *' && '["film"]' ||
             github.event.schedule == '7 1,2,13,14,16,17,19,20,22,23 * 1-12 *' && '["daily_laugh"]' ||
-            github.event.schedule == '43 9 * 1-12 *' && '["tarladaki"]' ||
+            github.event.schedule == '48 9 * 1-12 *' && '["tarladaki"]' ||
             github.event.schedule == '43 15 * 1-12 *' && '["gonle"]' ||
             github.event.schedule == '43 20 * 1-12 *' && '["daily_laugh"]' ||
             github.event.schedule == '*/15 * * * *' && '["film"]' ||
@@ -116,7 +116,7 @@ jobs:
       EXTERNAL_SLOT_ENABLED: ${{ vars.META_EXTERNAL_FALLBACK_ENABLED }}
       EXTERNAL_MASTER_ENABLED: ${{ vars.LINK_AUTOMATION_ENABLED }}
       QUIET_NOON_BACKUP: >-
-        ${{ ((github.event_name == 'schedule' && github.event.schedule == '43 9 * 1-12 *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
+        ${{ ((github.event_name == 'schedule' && github.event.schedule == '48 9 * 1-12 *') || (github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) && 'true' || 'false' }}
       EXACT_NOON_FALLBACK: >-
         ${{ github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12' && 'true' || 'false' }}
       META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
@@ -138,7 +138,7 @@ jobs:
       ADAPTIVE_SCHEDULE_ENABLED: ${{ vars.ADAPTIVE_SCHEDULE_ENABLED != 'false' && 'true' || 'false' }}
       # Bounded two-item catch-up after 18:00; never bypasses per-route quota or safety locks.
       AUTO_BACKFILL_ENABLED: >-
-        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && inputs.mode != 'external_slot' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '43 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) && 'true' || 'false' }}
+        ${{ vars.AUTO_BACKFILL_ENABLED == 'true' && inputs.mode != 'external_slot' && !(github.event_name == 'push' && github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12') && !startsWith(inputs.account_scope || '', 'retry_') && (github.event_name != 'schedule' || (github.event.schedule != '48 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) && 'true' || 'false' }}
       # Only User token can discover verified Page tokens; invalid/expired token fails closed.
       # Owner deferred YouTube remediation; keep this production lane Meta-only.
       # Do not probe OAuth channels or enqueue YouTube intents until reauthorized.
@@ -265,6 +265,7 @@ jobs:
           # A delayed schedule or a manual re-run remains read-only.
           if [[ "$QUIET_NOON_BACKUP" == "true" ]]; then
             turkey_time="$(TZ=Europe/Istanbul date +%H%M)"
+            printf 'Noon backup gate: local=%s attempt=%s event=%s\n' "$turkey_time" "${GITHUB_RUN_ATTEMPT:-0}" "$GITHUB_EVENT_NAME"
             if [[ "${GITHUB_RUN_ATTEMPT:-0}" != "1" ]] || (( 10#$turkey_time < 1243 || 10#$turkey_time >= 1320 )); then
               printf '%s\n' 'mode=audit' 'publish_allowed=false' >> "$GITHUB_OUTPUT"
               echo "Tarladaki noon backup outside original slot or repeated attempt; audit only."
@@ -536,7 +537,7 @@ jobs:
     if: >-
       false &&
       always() && needs.meta.result != 'cancelled' &&
-      (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '43 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) &&
+      (github.event_name != 'schedule' || (github.event.schedule != '*/15 * * * *' && github.event.schedule != '48 9 * 1-12 *' && github.event.schedule != '43 15 * 1-12 *' && github.event.schedule != '43 20 * 1-12 *')) &&
       (github.event_name != 'workflow_dispatch' || (inputs.mode == 'publish' && (inputs.account_scope == 'standard' || inputs.account_scope == 'x_two'))) &&
       !(github.event_name == 'push' && (github.event.head_commit.message == 'ops: one tarladaki instagram post 2026-12-12' || github.event.head_commit.message == 'ops: check missed normal Tarladaki noon slot 2026-12-12')) &&
       (vars.BUFFER_X_ENABLED == 'true' || vars.BUFFER_X_CONNECTION_CHECK == 'true')
