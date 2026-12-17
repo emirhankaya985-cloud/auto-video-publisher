@@ -945,3 +945,7 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 - Kod incelemesi: iki eski planlama yolu, sabit olmayan tekil açıklama eşleşmesini kaynak baytları olmadan done yapabiliyordu. Aktif Meta arşiv rotalarında bu yol artık belirsiz kaydı korur. Sıradaki bağımsız kaynak mevcut bütün dedupe kapılarından geçer.
 - Owner 15 Dec: EXPIRED yeniden denemesi kapatılır; Part 17 exact owner defer, Part 8 karantinası, yayın pencereleri ve geçmiş kayıtlar korunur.
 - Regresyon: tekil açıklama, kaynak kanıtı yoksa post ID veya uzlaştırma kanıtı atamaz. CI ve gerçek zamanlanmış canlı yayın kabulü ayrı doğrulanmalıdır.
+
+## 17 Aralık 2026 — Tarladaki 770 salt okunur inceleme
+
+[Planlı koşum](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/50056789278) 770.mp4 için iki platformda önceki belirsiz intent nedeniyle 0 yeni gönderi bildirdi. Mevcut uzlaştırma denetimi artık bu dosyanın platform bazlı defter ve uzak kanıt eşleşmesini özetler. Kaynak veya tekil sağlayıcı kanıtı olmadan kayıt serbest bırakılmaz. Bu değişiklik gönderim davranışını ve üretim defterini değiştirmez. Testler sentetik, canlı GET kanıtı ayrıca incelenmelidir.
