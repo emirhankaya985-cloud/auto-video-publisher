@@ -120,5 +120,34 @@ class UnresolvedRemoteProbeTests(unittest.TestCase):
         self.assertFalse(rows[0]["safe_to_repost"])
 
 
+class Tarladaki770EvidenceTests(unittest.TestCase):
+    def test_exact_fingerprint_and_platform_required_without_mutation(self):
+        from hashlib import sha256
+        from copy import deepcopy
+        from unresolved_live_probe import tarladaki_770_readonly_evidence
+        key = "tarladaki:instagram:drive-id"
+        state = {"entries": {key: {"route": "tarladaki", "platform": "instagram",
+                 "file": "770.mp4", "status": "uncertain", "source_sha256": "a" * 64}}}
+        rows = [{"route": "tarladaki", "platform": "instagram",
+                 "reason": "caption_candidate_requires_source_proof",
+                 "source_evidence": {"entry_fingerprint": sha256(key.encode()).hexdigest()[:16]}}]
+        before = deepcopy(state)
+        result = tarladaki_770_readonly_evidence(state, rows)
+        self.assertEqual(state, before)
+        self.assertEqual(result["instagram"]["status"], "caption_candidate_requires_source_proof")
+        self.assertTrue(result["instagram"]["source_sha256_present"])
+        self.assertFalse(result["instagram"]["safe_to_repost"])
+        self.assertEqual(result["facebook"]["status"], "ledger_not_unique")
+        self.assertEqual(tarladaki_770_readonly_evidence(state, [])["instagram"]["status"],
+                         "remote_evidence_unavailable")
+
+    def test_duplicate_file_never_authorizes_release(self):
+        from unresolved_live_probe import tarladaki_770_readonly_evidence
+        row = {"route": "tarladaki", "platform": "facebook", "file": "770.mp4"}
+        result = tarladaki_770_readonly_evidence({"entries": {"one": row, "two": row}}, [])
+        self.assertEqual(result["facebook"]["ledger_matches"], 2)
+        self.assertFalse(result["facebook"]["safe_to_repost"])
+
+
 if __name__ == "__main__":
     unittest.main()
