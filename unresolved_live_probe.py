@@ -120,6 +120,47 @@ def critical_ig_intent_evidence(state, remote_rows):
     return summary
 
 
+def tarladaki_770_readonly_evidence(state, remote_rows):
+    """Summarize exact saved 770 intents without changing or releasing them."""
+    import hashlib
+    entries = state.get("entries") if isinstance(state, dict) else None
+    if not isinstance(entries, dict) or not isinstance(remote_rows, list):
+        raise ValueError("invalid_tarladaki_readonly_evidence")
+    result = {}
+    for platform in ("facebook", "instagram"):
+        matches = [(key, row) for key, row in entries.items()
+                   if isinstance(row, dict) and row.get("route") == "tarladaki"
+                   and row.get("platform") == platform and row.get("file") == "770.mp4"]
+        record = {"ledger_matches": len(matches), "safe_to_repost": False,
+                  "state_mutations": 0, "status": "ledger_not_unique"}
+        if len(matches) == 1:
+            key, row = matches[0]
+            import re
+            fingerprint = hashlib.sha256(key.encode()).hexdigest()[:16]
+            record["source_sha256_present"] = bool(re.fullmatch(
+                r"[0-9a-f]{64}", str(row.get("source_sha256") or "")))
+            record["ledger_status"] = row.get("status") if row.get("status") in (
+                "done", "intent", "uncertain", "held", "ready") else "unknown"
+            related = [r for r in remote_rows if isinstance(r, dict)
+                       and r.get("route") == "tarladaki" and r.get("platform") == platform
+                       and isinstance(r.get("source_evidence"), dict)
+                       and r["source_evidence"].get("entry_fingerprint") == fingerprint]
+            record["status"] = "remote_evidence_unavailable"
+            if len(related) == 1:
+                evidence = related[0]
+                allowed = {"caption_candidate_requires_source_proof",
+                           "multiple_caption_candidates_need_review",
+                           "not_observed_in_bounded_remote_history",
+                           "remote_history_unavailable", "stored_caption_hash_missing",
+                           "visual_duplicate_requires_owner_review"}
+                record["status"] = evidence.get("reason") if evidence.get("reason") in allowed else "unclassified"
+                phase = evidence.get("existing_container_phase")
+                if phase in {"FINISHED", "IN_PROGRESS", "ERROR", "EXPIRED", "PUBLISHED", "unverified"}:
+                    record["container_phase"] = phase
+        result[platform] = record
+    return result
+
+
 def main():
     if (os.getenv("GITHUB_REPOSITORY") != "emirhankaya985-cloud/auto-video-publisher"
             or os.getenv("GITHUB_REF") != "refs/heads/main"
@@ -161,6 +202,7 @@ def main():
                "provider_post_requests": 0,
                "film_blockers": film_blockers,
                "critical_ig_intents": critical_intents,
+               "tarladaki_770_readonly": tarladaki_770_readonly_evidence(state, rows),
                "rows": rows}
     REPORT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                       encoding="utf-8")
@@ -168,7 +210,7 @@ def main():
         ("mode", "previous_unresolved_count", "reason_counts",
          "container_phase_counts", "safe_to_repost",
          "state_mutations", "provider_post_requests", "film_blockers",
-         "critical_ig_intents")}, ensure_ascii=False))
+         "critical_ig_intents", "tarladaki_770_readonly")}, ensure_ascii=False))
     return 0
 
 
