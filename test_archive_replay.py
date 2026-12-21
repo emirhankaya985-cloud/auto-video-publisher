@@ -155,7 +155,7 @@ class ArchiveReplayTests(unittest.TestCase):
         self.assertTrue(quarantined(self.state, "0"))
         self.assertTrue(quarantined(self.state, "alias", f"{1:064x}"))
         self.assertIsNone(self.reserve())
-        self.assertEqual(len(OWNER_HOLD_IDS), 15)
+        self.assertEqual(len(OWNER_HOLD_IDS), 16)
         self.assertTrue(quarantined(self.state, next(iter(OWNER_HOLD_IDS))))
 
     def test_current_intent_not_permanently_held(self):
