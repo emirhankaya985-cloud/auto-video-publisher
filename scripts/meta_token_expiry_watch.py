@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-WARN_DAYS = 7
+WARN_DAYS = 3
 
 # Known last-updated dates (UTC) for 60-day Threads long-lived tokens (fallback countdown)
 THREADS_TOKENS = [
@@ -84,7 +84,7 @@ def send_telegram(text: str) -> bool:
         print("Telegram credentials missing; skipping alert.")
         return False
     url = f"https://api.telegram.org/bot{bot}/sendMessage"
-    payload = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode("utf-8")
+    payload = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML"}).encode("utf-8")
     req = urllib.request.Request(url, data=payload, method="POST")
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.status == 200
@@ -106,14 +106,19 @@ def main() -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
     if alerts:
-        lines = ["⚠️ Auto Video Publisher — Token Süre/Geçerlilik Uyarısı (<=7 gün):"]
-        for a in alerts:
-            st = "GEÇERSİZ/SÜRESİ DOLDU" if not a["valid"] else f"{a['days_left']} gün kaldı"
-            lines.append(f"• {a['name']}: {st} ({a['note']})")
-        sent = send_telegram("\n".join(lines))
+        header = "<b>⚠️ Auto Video Publisher — Token Süre Tablosu (Son 3-2-1 Gün)</b>\n<pre>"
+        rows = [f"{'TOKEN':<22} | {'DURUM':<7} | {'GÜN':>4}"]
+        rows.append("-" * 39)
+        for r in results:
+            short_name = r["name"].replace("_ACCESS_TOKEN", "").replace("THREADS_", "TH_")[:22]
+            st = "OK" if r["valid"] else "BOZUK"
+            days = f"{r['days_left']}g" if r["valid"] else "0g"
+            rows.append(f"{short_name:<22} | {st:<7} | {days:>4}")
+        msg = header + "\n".join(rows) + "</pre>"
+        sent = send_telegram(msg)
         print("TELEGRAM_ALERT_SENT:", sent)
     else:
-        print("ALL_TOKENS_HEALTHY_OVER_7_DAYS")
+        print("ALL_TOKENS_HEALTHY_OVER_3_DAYS")
 
 
 if __name__ == "__main__":
