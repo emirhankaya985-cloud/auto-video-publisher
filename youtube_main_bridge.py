@@ -12,6 +12,9 @@ from googleapiclient.discovery import build
 from youtube_uploader import upload_video
 from publisher_error_journal import record_error
 from youtube_readonly_connection import check_channel
+from youtube_growth import (receipt_for as growth_receipt_for,
+                            entry_authorized as growth_entry_authorized,
+                            media_verified as growth_media_verified)
 STATE = Path('link-runtime/state.json')
 PLAN = Path('link-runtime/plan.json')
 
@@ -131,10 +134,16 @@ def prepare():
     run = os.environ['GITHUB_RUN_ID']
     state['youtube_prepare_errors'] = []
     state['youtube_prepare_holds'] = []
+    state['youtube_growth_holds'] = []
     for key, item in selected(plans):
         if key in ledger:
             continue  # done, intent and uncertain are all protected from replay
         route = item['route']
+        caption = item.get('captions', {}).get('facebook') or item.get('captions', {}).get('instagram')
+        growth = growth_receipt_for(item, caption)
+        if not growth:
+            state['youtube_growth_holds'].append(route)
+            continue
         if repeated_youtube_insert_forbidden(ledger, route):
             # This route already has several separate real Google 403/forbidden
             # INSERT results. Avoid spending quota and creating fresh uncertain
@@ -163,12 +172,11 @@ def prepare():
             record_error('youtube_prepare', 'credentials_or_permissions',
                          route=route, platform='youtube')
             continue
-        caption = item.get('captions', {}).get('facebook') or item.get('captions', {}).get('instagram')
         if not isinstance(caption, str) or not caption.strip():
             raise RuntimeError('YouTube caption missing')
         ledger[key] = {'status': 'intent', 'run_id': run, 'attempt': os.getenv('GITHUB_RUN_ATTEMPT', '1'), 'route': route,
                        'source_id': item['id'], 'file': item['name'], 'channel_id': expected,
-                       'caption': caption, 'title': Path(item['name']).stem.replace('_', ' ')[:100],
+                       'caption': caption, 'title': growth['title'], 'growth_receipt': growth,
                        'caption_hash': hashlib.sha256(caption.encode()).hexdigest()}
     save(STATE, state)
 
@@ -316,6 +324,10 @@ def publish():
                                       'status': 'held', 'verification_status': entry['verification_status'],
                                       'external_post_attempted': False}), flush=True)
                     continue
+                if not growth_entry_authorized(entry):
+                    entry.update(status='held', verification_status='youtube_growth_unverified',
+                                 external_post_attempted=False)
+                    continue
             target, secret, expected = ROUTES[entry['route']]
             identity = check_channel(target)
             if identity.get('status') != 'verified' or identity.get('channel_id') != expected or entry['channel_id'] != expected:
@@ -336,6 +348,10 @@ def publish():
             with tempfile.TemporaryDirectory() as temp:
                 video = download(entry['source_id'], Path(temp) / 'source.mp4')
                 verify_source_video(video)
+                if not growth_media_verified(video, entry):
+                    entry.update(status='held', verification_status='youtube_growth_media_mismatch',
+                                 external_post_attempted=False)
+                    continue
                 entry['status'] = 'uncertain'
                 save(STATE, state)  # point of no blind retry before videos.insert
                 upload_title = entry['title']

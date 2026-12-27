@@ -9,7 +9,20 @@ from googleapiclient.errors import ResumableUploadError
 import youtube_main_bridge as bridge
 
 
-class BridgeTests(unittest.TestCase):
+class ExistingBridgeSafetyFixtures(unittest.TestCase):
+    def setUp(self):
+        mocks = [
+            patch.object(bridge, 'growth_receipt_for', side_effect=lambda item, caption: {
+                'title': Path(item['name']).stem.replace('_', ' ')[:100]}),
+            patch.object(bridge, 'growth_entry_authorized', return_value=True),
+            patch.object(bridge, 'growth_media_verified', return_value=True),
+        ]
+        for mock in mocks:
+            mock.start()
+            self.addCleanup(mock.stop)
+
+
+class BridgeTests(ExistingBridgeSafetyFixtures):
     def test_route_allowlist_and_source_deduplication(self):
         item = {'route': 'tarladaki', 'id': 'file1'}
         self.assertEqual(len(list(bridge.selected([item, item, {'route': 'film'}]))), 1)
@@ -318,7 +331,7 @@ class BridgeTests(unittest.TestCase):
 
 
 
-class UploadErrorEvidenceTests(unittest.TestCase):
+class UploadErrorEvidenceTests(ExistingBridgeSafetyFixtures):
     @staticmethod
     def error(content, status=403):
         return ResumableUploadError(Mock(status=status, reason='PRIVATE-HEADER'), content,
@@ -472,7 +485,7 @@ class UploadErrorEvidenceTests(unittest.TestCase):
                 self.assertEqual(saved['status'], 'accepted' if phase.endswith('get') else 'intent')
 
 
-class LocalPreparationGateTests(unittest.TestCase):
+class LocalPreparationGateTests(ExistingBridgeSafetyFixtures):
     def fixture(self, platforms=('instagram',)):
         route, source, filename, run = 'tarladaki', 'source278', '278.mp4', '42207238768'
         entry = {'status': 'intent', 'run_id': run, 'attempt': '1', 'route': route,

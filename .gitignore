@@ -39,3 +39,6 @@ ai-runtime/
 
 # Runtime-only deadline verdict (preserved by Actions artifacts)
 target-verdict.json
+
+# Local owner review evidence is not a public GitHub artifact.
+link-runtime/youtube-growth-evidence.json

@@ -107,6 +107,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python adaptive_publish_times.py
+      - name: Identify preliminary YouTube outliers from existing view history (no API)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python youtube_growth.py research
+      - name: Preserve aggregate growth research (no provider writes)
+        if: always() && hashFiles('link-runtime/youtube-growth-research.json') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-growth-research
+          path: link-runtime/youtube-growth-research.json
+          retention-days: 30
       - name: Preserve read-only hour recommendations
         if: always()
         uses: actions/upload-artifact@v4
