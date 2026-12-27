@@ -317,10 +317,26 @@ jobs:
           else
             python public_link_runtime.py plan
           fi
+      - name: Review YouTube growth quality without uploading
+        if: success() && steps.plan.outcome == 'success' && hashFiles('link-runtime/plan.json') != ''
+        continue-on-error: true
+        env:
+          YOUTUBE_GROWTH_EVIDENCE_JSON: ${{ secrets.YOUTUBE_GROWTH_EVIDENCE_JSON }}
+        run: python youtube_growth.py review
+      - name: Preserve aggregate YouTube growth quality results
+        if: always() && hashFiles('link-runtime/youtube-growth-report.json') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-growth-review-${{ matrix.account_scope }}
+          path: link-runtime/youtube-growth-report.json
+          retention-days: 30
       - name: Prepare verified YouTube channel intents for current plans
         id: youtube_prepare
         if: success() && steps.release_gate.outputs.publish_allowed == 'true' && steps.release_gate.outputs.recovery_only != 'true' && env.YOUTUBE_PUBLISHING_ENABLED == 'true'
         continue-on-error: true
+        env:
+          YOUTUBE_GROWTH_EVIDENCE_JSON: ${{ secrets.YOUTUBE_GROWTH_EVIDENCE_JSON }}
         run: python youtube_main_bridge.py prepare
       - name: Cache pinned local subtitle model
         if: success() && steps.release_gate.outputs.publish_allowed == 'true' && env.AUTO_SUBTITLES_ENABLED == 'true'
@@ -373,6 +389,7 @@ jobs:
         if: always() && steps.youtube_prepare.outcome == 'success' && steps.intent_archive.outcome == 'success' && steps.release_gate.outputs.publish_allowed == 'true'
         env:
           YOUTUBE_INTENT_ARCHIVED: 'true'
+          YOUTUBE_GROWTH_EVIDENCE_JSON: ${{ secrets.YOUTUBE_GROWTH_EVIDENCE_JSON }}
         run: python youtube_main_bridge.py publish
       - name: Back up state and verify current-run posts with read-only history
         id: post_verification

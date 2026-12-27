@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - youtube_main_bridge.py
+      - youtube_growth.py
+      - youtube_growth_public.py
+      - test_youtube_growth_public.py
+      - test_youtube_growth.py
       - test_youtube_main_bridge.py
       - .github/workflows/public_link_schedule.yml
       - .github/workflows/youtube_main_bridge_ci.yml
@@ -18,4 +22,4 @@ jobs:
           python-version: '3.12'
       - run: pip install --require-hashes -r requirements.txt
       - run: pip install gdown==6.4.2
-      - run: python -m unittest -v test_youtube_main_bridge.py test_youtube_readonly_connection.py test_public_link_runtime.py
+      - run: python -m unittest -v test_youtube_growth.py test_youtube_growth_public.py test_youtube_main_bridge.py test_youtube_readonly_connection.py test_public_link_runtime.py

@@ -79,7 +79,8 @@ class ReadOnlyIGTests(unittest.TestCase):
         self.assertNotIn("SENSITIVE",str(result))
     def test_daily_check_keeps_strict_read_only_workflow(self):
         from pathlib import Path
-        workflow = Path(".github/workflows/ig_container_status_diagnostic.yml").read_text()
+        self.assertFalse(Path(".github/workflows/ig_container_status_diagnostic.yml").exists())
+        workflow = Path(".github/workflows-archive/ig_container_status_diagnostic.yml").read_text()
         self.assertIn("cron: '18 6 * * *'", workflow)
         self.assertIn("python ig_container_status_diagnostic.py", workflow)
         self.assertIn("if: github.event_name != 'pull_request'", workflow)
