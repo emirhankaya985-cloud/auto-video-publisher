@@ -1,0 +1,25 @@
+name: YouTube AI Growth independent gate CI
+
+on:
+  pull_request:
+    paths:
+      - 'youtube_ai_growth/**'
+      - '.github/workflows/youtube_ai_growth_ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run isolated tests (no secrets, no network, no publishing)
+        run: python -m unittest discover -s youtube_ai_growth -p 'test_*.py' -v
+      - name: Validate sample JSON
+        run: python -m json.tool youtube_ai_growth/examples/candidate.json > /dev/null

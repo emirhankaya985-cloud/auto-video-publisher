@@ -1,0 +1,74 @@
+{
+  "candidate_id": "demo-candidate-001",
+  "video_asset": "REPLACE_WITH_DRIVE_FILE_ID",
+  "research": {
+    "competitor_videos": [
+      {
+        "video_id": "ref-001",
+        "title": "Example reference 1",
+        "views": 180000,
+        "channel_subscribers": 24000,
+        "age_days": 4,
+        "source_url": "https://www.youtube.com/watch?v=REPLACE1"
+      },
+      {
+        "video_id": "ref-002",
+        "title": "Example reference 2",
+        "views": 95000,
+        "channel_subscribers": 18000,
+        "age_days": 3,
+        "source_url": "https://www.youtube.com/watch?v=REPLACE2"
+      },
+      {
+        "video_id": "ref-003",
+        "title": "Example reference 3",
+        "views": 210000,
+        "channel_subscribers": 50000,
+        "age_days": 9,
+        "source_url": "https://www.youtube.com/watch?v=REPLACE3"
+      }
+    ]
+  },
+  "idea": {
+    "topic": "Describe the proposed original angle",
+    "topic_evidence": [
+      {
+        "views": 180000
+      },
+      {
+        "views": 95000
+      },
+      {
+        "views": 210000
+      }
+    ]
+  },
+  "packaging": {
+    "title": "Original title draft",
+    "description": "Video description",
+    "tags": [
+      "topic",
+      "format"
+    ],
+    "thumbnail_concept": "Describe a new visual concept, not a copied thumbnail",
+    "thumbnail_asset": null,
+    "opening_30_seconds": "Describe the actual opening hook and payoff",
+    "title_thumbnail_hook_aligned": false
+  },
+  "originality": {
+    "evidence": "Add documented script/source comparison evidence",
+    "not_derivative": false
+  },
+  "retention": {
+    "hook_has_clear_payoff": false,
+    "planned_narrative_beats": [
+      "setup",
+      "development",
+      "payoff"
+    ]
+  },
+  "rights": {
+    "evidence": "Add license/ownership evidence for every asset",
+    "all_assets_cleared": false
+  }
+}
