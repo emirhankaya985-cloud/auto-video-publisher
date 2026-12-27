@@ -8,6 +8,13 @@ cron times, renew OAuth, call paid AI APIs, or bypass provider permission gates.
 ## Actual pipeline
 
 1. Existing daily analytics archive -> preliminary outlier research.
+   An independent optional public-competitor read-only adapter uses official
+   YouTube Data API channel/playlist/video metadata only, at most four
+   explicitly configured public channels and twelve list GETs per daily run.
+   Duration buckets are preliminary, not a Shorts classifier or strict evidence.
+   No provider calls until the owner configures an already-authorized
+   YOUTUBE_GROWTH_PUBLIC_API_KEY and YOUTUBE_GROWTH_COMPETITOR_CHANNELS
+   (JSON list of public UC channel IDs); no key or paid service is created by this change.
    The report streams a bounded local JSONL file; no new API calls. A cohort
    must have >=5 distinct videos with actual owner view counts measured around
    day seven, recorded within the last seven days. Since the legacy archive
@@ -35,7 +42,7 @@ The outlier heuristic (max / median >=2, five unique videos, observation age
 156–180 hours) is an explicit **research heuristic**, not proof that a new
 video will perform similarly. Review evidence is an owner-supplied attestation,
 not independent legal verification. Actual thumbnail application, asset
-generation, real-time competitor scraping and AI content generation are not
+generation, unrestricted competitor scraping and AI content generation are not
 part of this change. The current uploader does not change thumbnails.
 
 ## Input and local review (no secrets in Git)
@@ -65,7 +72,8 @@ Schema: `{"schema":1,"reviews":{"route:source_id":{...}}}`. Each review:
 
 Run `python youtube_growth.py review --plan link-runtime/plan.json`
 or `python youtube_growth.py research --history link-runtime/daily_video_views.jsonl`.
-Only aggregate route results, counts and sanitized reason codes are emitted.
+Only aggregate route results, counts and sanitized reason codes are emitted by review.
+The optional competitor research report includes public video identifiers and preliminary ratios only.
 No real approval examples are committed. No review evidence => HELD, not
 a false zero-quality success.
 

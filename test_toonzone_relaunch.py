@@ -9,7 +9,8 @@ import toonzone_relaunch as rel
 class RelaunchSafetyTests(unittest.TestCase):
     def test_manual_dispatch_required_while_sequence_conflicts_with_verified_history(self):
         from pathlib import Path
-        workflow = Path(".github/workflows/toonzone_relaunch.yml").read_text(encoding="utf-8")
+        self.assertFalse(Path(".github/workflows/toonzone_relaunch.yml").exists())
+        workflow = Path(".github/workflows-archive/toonzone_relaunch.yml").read_text(encoding="utf-8")
         self.assertIn("Automatic relaunch is paused while the owner-provided sequence conflicts", workflow)
         self.assertIn("with live Meta history. Resume only by an explicit manual dispatch.", workflow)
         self.assertIn("workflow_dispatch:", workflow)

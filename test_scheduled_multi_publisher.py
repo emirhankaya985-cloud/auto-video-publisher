@@ -76,7 +76,8 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(drive.files.return_value.update.call_count, 1)
 
     def test_dedicated_film_upload_only_workflow_is_fixed_and_fails_closed(self):
-        workflow_path = Path(__file__).parent / ".github" / "workflows" / "film_ig_upload_only_test.yml"
+        self.assertFalse((Path(__file__).parent / ".github" / "workflows" / "film_ig_upload_only_test.yml").exists())
+        workflow_path = Path(__file__).parent / ".github" / "workflows-archive" / "film_ig_upload_only_test.yml"
         workflow_text = workflow_path.read_text(encoding="utf-8")
         workflow = yaml.safe_load(workflow_text)
         events = workflow.get("on", workflow.get(True, {}))

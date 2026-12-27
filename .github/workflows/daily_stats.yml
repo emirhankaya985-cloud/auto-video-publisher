@@ -112,6 +112,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: python youtube_growth.py research
+      - name: Research approved public competitor channels (bounded GET only)
+        if: success() && github.event_name == 'schedule'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          YOUTUBE_GROWTH_PUBLIC_API_KEY: ${{ secrets.YOUTUBE_GROWTH_PUBLIC_API_KEY }}
+          YOUTUBE_GROWTH_COMPETITOR_CHANNELS: ${{ vars.YOUTUBE_GROWTH_COMPETITOR_CHANNELS }}
+        run: python youtube_growth_public.py
       - name: Preserve aggregate growth research (no provider writes)
         if: always() && hashFiles('link-runtime/youtube-growth-research.json') != ''
         continue-on-error: true

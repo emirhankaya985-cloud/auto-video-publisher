@@ -218,7 +218,8 @@ class ToonZoneBatchTests(unittest.TestCase):
 
     def test_artifact_contract_persists_exact_history_member_separately(self):
         from pathlib import Path
-        content = Path(".github/workflows/toonzone_episodes_4_8.yml").read_text()
+        self.assertFalse(Path(".github/workflows/toonzone_episodes_4_8.yml").exists())
+        content = Path(".github/workflows-archive/toonzone_episodes_4_8.yml").read_text()
         self.assertIn("name: toonzone-4-8-intent", content)
         self.assertIn("name: toonzone-4-8-result", content)
         self.assertIn("name: toonzone-4-8-summary", content)
@@ -228,7 +229,8 @@ class ToonZoneBatchTests(unittest.TestCase):
     def test_release_shares_normal_publisher_lock_and_keeps_rights_gates(self):
         from pathlib import Path
         import yaml
-        release = yaml.safe_load(Path(".github/workflows/toonzone_episodes_4_8.yml").read_text())
+        self.assertFalse(Path(".github/workflows/toonzone_episodes_4_8.yml").exists())
+        release = yaml.safe_load(Path(".github/workflows-archive/toonzone_episodes_4_8.yml").read_text())
         normal = yaml.safe_load(Path(".github/workflows/public_link_schedule.yml").read_text())
         job = release["jobs"]["publish"]
         self.assertEqual(job["concurrency"]["group"], "public-drive-recovery-toonzone")
@@ -678,7 +680,9 @@ class ToonZoneBatchTests(unittest.TestCase):
 
     def test_workflow_requires_positive_audit_to_release_any_part(self):
         from pathlib import Path
-        workflow = (Path(__file__).parent / ".github" / "workflows"
+        self.assertFalse((Path(__file__).parent / ".github" / "workflows"
+                          / "toonzone_episodes_4_8.yml").exists())
+        workflow = (Path(__file__).parent / ".github" / "workflows-archive"
                     / "toonzone_episodes_4_8.yml").read_text(encoding="utf-8")
         self.assertIn("release_ready: ${{ steps.eligibility.outputs.release_ready }}", workflow)
         self.assertIn("if: ${{ false }} # ToonZone frozen by owner.", workflow)
