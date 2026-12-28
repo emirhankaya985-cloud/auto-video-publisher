@@ -36,7 +36,8 @@ def compact_phone_report(report: str, account_names, *, byte_limit: int = PHONE_
             in_token_section = True
         if in_token_section:
             token_lines.append(line)
-            if line.startswith("Token bitişi yalnız API açık tarih verdiğinde"):
+            if not line or line.startswith(("Token bitişi yalnız API açık tarih verdiğinde",
+                                           "Bitiş tarihi yalnız API açık tarih verdiğinde")):
                 in_token_section = False
     found = {}
     active = None
