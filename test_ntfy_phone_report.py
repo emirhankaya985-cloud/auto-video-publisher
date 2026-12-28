@@ -88,6 +88,25 @@ class PhoneReportTests(unittest.TestCase):
         self.assertIn("Token bitişi yalnız API açık tarih verdiğinde", compact)
         self.assertLessEqual(len(compact.encode("utf-8")), PHONE_BODY_LIMIT)
 
+    def test_current_report_token_terminator_does_not_absorb_health_section(self):
+        report = self.make_long_report() + "\n🔐 Bağlantı/token özeti (API okuması; yayın yetkisi ayrıca doğrulanır):\n"
+        report += "\n".join(f"• {name}: Facebook=BLOCKED; Instagram=VERIFIED_WORKING; Threads=NOT_TESTED; token expiry=UNKNOWN" for name in ACCOUNTS)
+        report += "\nBitiş tarihi yalnız API açık tarih verdiğinde gösterilir; yayın yetkisi bu raporda test edilmez.\n\n"
+        report += "🔎 ETKİLEŞİM SAĞLIK DENETİMİ\n" + ("• uzun sağlık ayrıntısı " + "⚠️" * 80 + "\n") * 20
+        compact = compact_phone_report(report, ACCOUNTS)
+        self.assertLessEqual(len(compact.encode("utf-8")), PHONE_BODY_LIMIT)
+        self.assertIn("Bitiş tarihi yalnız API açık tarih verdiğinde", compact)
+        self.assertIn("Facebook=BLOCKED; Instagram=VERIFIED_WORKING", compact)
+        self.assertNotIn("ETKİLEŞİM SAĞLIK DENETİMİ", compact)
+        for name in ACCOUNTS:
+            self.assertIn(name.upper(), compact)
+
+    def test_token_section_blank_boundary_survives_unknown_terminator(self):
+        report = self.make_long_report() + "\n🔐 Bağlantı/token özeti:\n• Account: token expiry=UNKNOWN\n\n" + "⚠️" * 2000
+        compact = compact_phone_report(report, ACCOUNTS)
+        self.assertIn("token expiry=UNKNOWN", compact)
+        self.assertLessEqual(len(compact.encode("utf-8")), PHONE_BODY_LIMIT)
+
 
 if __name__ == "__main__":
     unittest.main()
