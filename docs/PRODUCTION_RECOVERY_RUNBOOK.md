@@ -949,3 +949,14 @@ Run 42103999147: full exact Drive cover plus compact profile created 13739862-by
 ## 17 Aralık 2026 — Tarladaki 770 salt okunur inceleme
 
 [Planlı koşum](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/50056789278) 770.mp4 için iki platformda önceki belirsiz intent nedeniyle 0 yeni gönderi bildirdi. Mevcut uzlaştırma denetimi artık bu dosyanın platform bazlı defter ve uzak kanıt eşleşmesini özetler. Kaynak veya tekil sağlayıcı kanıtı olmadan kayıt serbest bırakılmaz. Bu değişiklik gönderim davranışını ve üretim defterini değiştirmez. Testler sentetik, canlı GET kanıtı ayrıca incelenmelidir.
+
+### 2026-12-29 — External slot receipt validation
+
+[Publisher run](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/52496025390)
+returned a dynamic external slot name. Both the [issue receipt](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/52496645471)
+and [Neon importer](https://github.com/emirhankaya985-cloud/auto-video-publisher/actions/runs/52496645405)
+rejected it. Recognize only the four scheduled routes, a ten-digit epoch, the publisher path
+and workflow_dispatch. Preserve origin, branch, completion and timestamp checks.
+Run test_external_receipts.py, test_neon_publication_sync.py and test_meta_external_slot_guard.py.
+All 16 tests passed locally. Verify the next normal dispatch before accepting live recovery.
+The upstream run had zero new confirmed posts. Never replay a publish to repair a receipt.
