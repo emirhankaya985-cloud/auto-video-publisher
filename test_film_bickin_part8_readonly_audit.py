@@ -193,7 +193,7 @@ class FilmBickinPart8AuditTests(unittest.TestCase):
         self.assertNotIn("google_client", source)
         self.assertNotIn("googleapiclient", source)
         self.assertNotIn("connection_audit", source)
-        workflow = Path(".github/workflows/film_bickin_part8_readonly_audit.yml").read_text(
+        workflow = Path(".github/workflows-archive/film_bickin_part8_readonly_audit.yml").read_text(
             encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("github.ref == 'refs/heads/main'", workflow)

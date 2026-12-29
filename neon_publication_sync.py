@@ -110,7 +110,12 @@ def trusted_run(run_id: str, token: str, *, repository: str) -> dict:
         raise ValueError("untrusted_publisher_run")
     raw = _request(f"{API}/repos/{REPOSITORY}/actions/runs/{run_id}", token)
     run = json.loads(raw)
-    if (str(run.get("id")) != run_id or run.get("name") != WORKFLOW_NAME
+    # GitHub reports the dynamic run-name as name for external dispatches.
+    external = run.get("event") == "workflow_dispatch" and re.fullmatch(
+        r"AVP external_slot:(?:penguen|tarladaki|gonle|daily_laugh):[0-9]{10}",
+        str(run.get("name") or ""),
+    )
+    if (str(run.get("id")) != run_id or (run.get("name") != WORKFLOW_NAME and not external)
             or run.get("path") != ".github/workflows/public_link_schedule.yml"
             or run.get("head_branch") != "main" or run.get("status") != "completed"
             or run.get("head_repository", {}).get("full_name") != REPOSITORY

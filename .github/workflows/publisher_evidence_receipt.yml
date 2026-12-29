@@ -29,6 +29,7 @@ jobs:
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
@@ -51,6 +52,10 @@ jobs:
               "Film ToonZone full compact 180s IG upload-only (NO publish)": "ig_full_compact",
           }
           name = os.environ["RUN_NAME"]
+          if (os.environ["RUN_EVENT"] == "workflow_dispatch"
+                  and os.environ["RUN_PATH"] == ".github/workflows/public_link_schedule.yml"
+                  and re.fullmatch(r"AVP external_slot:(?:penguen|tarladaki|gonle|daily_laugh):[0-9]{10}", name)):
+              name = "Public link Meta automation"
           if name not in names:
               raise SystemExit("Unexpected upstream workflow")
           api_url = "https://api.github.com/repos/" + os.environ["REPO"] + "/issues/11"
